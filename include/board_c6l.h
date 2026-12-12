@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -42,6 +43,7 @@ extern "C" {
 #define C6L_OLED_HEIGHT         48
 #define C6L_OLED_PAGES          (C6L_OLED_HEIGHT / 8)
 #define C6L_OLED_COL_OFFSET     32          /* Active columns 32..95 in 128-col GDDRAM */
+#define C6L_OLED_CONTRAST       0x28U       /* Dim anti-burn-in contrast for long-term use */
 
 /* Internal I2C bus (PI4IOE5V6408 IO expander @ 0x43) */
 #define C6L_I2C_SDA_PIN         GPIO_NUM_10
@@ -58,10 +60,22 @@ extern "C" {
  *
  * Drives LORA_CS HIGH, silences the buzzer/RGB LED, and configures the
  * PI4IOE5V6408 IO expander with SX1262 LNA/RF-switch OFF and LoRa held in
- * reset. The front user button (PI4IO P0) is intentionally left unpolled
- * to prevent accidental resets during critical UART operations.
+ * reset. Keeps the internal I2C expander handle open so the low-priority UI
+ * task can poll the front user button (PI4IO P0) for OLED on/off control.
  */
 esp_err_t board_c6l_init(void);
+
+/**
+ * @brief Poll the front user button (PI4IOE5V6408 P0, active-LOW) with
+ *        hardware IRQ latching and software press/release debounce.
+ *
+ * Must be called only from the low-priority UI task (never from ISRs or the
+ * bridge tasks). Uses a bounded short I2C timeout and degrades gracefully to
+ * false if the expander is unavailable.
+ *
+ * @return true once per debounced button press event; false otherwise.
+ */
+bool board_c6l_poll_user_button(void);
 
 #ifdef __cplusplus
 }
