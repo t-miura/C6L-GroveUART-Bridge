@@ -9,7 +9,7 @@ Designed for critical one-time or recurring serial operations against a UART dev
 - **Zero-Flash RAM Execution (`c6l_ram`, default):** Built with `CONFIG_APP_BUILD_TYPE_RAM=y` and `CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y` so SPI flash/MMU/cache drivers are physically excluded from the binary. Loaded directly into ESP32-C6 internal SRAM via `esptool --no-stub load-ram`.
 - **Zero eFuse Modifications:** Never calls any eFuse write API.
 - **USB-Reset Lockout (Windows-Safe):** Sets `USB_SERIAL_JTAG.chip_rst.usb_uart_chip_rst_dis = 1` (volatile register, committed via `config_update`) at early boot (~1–2 ms after jump to RAM) and on USB bus resets, eliminating unwanted resets on Windows port close / DTR-RTS toggles. Only physical hardware reset (RST button or USB-C replug) exits bridge mode and boots from flash.
-- **Accidental-Press Protection:** The front User Button (`PI4IOE5V6408 P0`) is intentionally ignored while the bridge is running.
+- **Front User Button OLED Sleep/Wake (`PI4IOE5V6408 P0`):** Toggles the OLED panel ON/OFF (true SSD1306 sleep mode with charge pump disabled) without ever resetting the device. Polled strictly from the lowest-priority UI task (`prio 1`) using hardware IRQ latching (`IRQ_STA`) and deferred during active serial bursts so UART/USB throughput is unaffected.
 - **Native Multi-Baud & Framing (`SET_LINE_CODING` / `GET_LINE_CODING`):** Handles ESP32-C6 hardware `SET_LINE_CODING` interrupts dynamically (300 bps – 4 Mbps, 5–8 data bits, N/O/E parity, 1/1.5/2 stop bits), drains queued UART TX bytes before switching baud mid-session, and mirrors active settings to `GET_LINE_CODING` for Windows `GetCommState()` compatibility. Defaults to `115200 8N1` at boot.
 - **Lossless Transfer Integrity:**
   - Dedicated 16 KB lock-free SPSC ring buffers in both directions.
@@ -17,19 +17,19 @@ Designed for critical one-time or recurring serial operations against a UART dev
   - Proper USB CDC Zero-Length Packet (ZLP) termination after exact 64-byte IN packets.
   - 40 MHz XTAL clock for UART1 (`< 0.1%` baud error) and low RX timeout (`2` symbol periods) for responsive firmware updater ACK/NAK handshakes.
   - Completely silent ESP-IDF console (`CONFIG_ESP_CONSOLE_NONE=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`) so zero log bytes ever pollute the data stream.
-- **Compact 64×48 OLED Status UI:** Displays run mode (`RAM`/`FLS`), framing (`8N1`), USB link state, large current baud rate, and live TX/RX activity indicators + byte counters.
-- **Zero-CLI WebSerial RAM Loader (`web/`):** Self-contained static web app (default Japanese UI with live `日本語` / `English` toggle) that loads the bridge straight into ESP32-C6 SRAM from desktop Chrome or Edge and immediately releases the COM port for **GnssToolKit3** on Windows.
+- **Compact 64×48 Low-Brightness OLED Status UI:** Runs at reduced burn-in-safe contrast (`0x28`) and displays run mode (`RAM`/`FLS`), framing (`8N1`), USB link state, large current baud rate, and live TX/RX activity indicators + byte counters. Press the front User Button to sleep/wake the display.
+- **Zero-CLI WebSerial RAM Loader (`docs/`):** Self-contained static web app (GitHub Pages ready, default Japanese UI with live `日本語` / `English` toggle) that loads the bridge straight into ESP32-C6 SRAM from desktop Chrome or Edge and immediately releases the COM port for **GnssToolKit3** on Windows.
 
 ---
 
 ## Quick Start — Browser WebSerial Loader (Easiest for Windows & GnssToolKit3)
 
-No Python, PlatformIO, or `esptool` installation is required for end users. The `web/` directory is a zero-dependency static site implementing strictly RAM-only ESP32-C6 ROM opcodes (`SYNC`, `GET_SECURITY_INFO`, `MEM_BEGIN`, `MEM_DATA`, `MEM_END`) — no flash erase/write or eFuse commands exist in the loader.
+No Python, PlatformIO, or `esptool` installation is required for end users. The `docs/` directory is a zero-dependency static site (ready for GitHub Pages from `/docs`) implementing strictly RAM-only ESP32-C6 ROM opcodes (`SYNC`, `GET_SECURITY_INFO`, `MEM_BEGIN`, `MEM_DATA`, `MEM_END`) — no flash erase/write or eFuse commands exist in the loader.
 
 ### Using the Web Loader
-1. Host `web/` on any HTTPS static host (e.g. GitHub Pages) **or** serve it locally over `localhost` (WebSerial requires HTTPS or `localhost`, not `file://`):
+1. Enable GitHub Pages from `/docs` on `main` (HTTPS) **or** serve it locally over `localhost` (WebSerial requires HTTPS or `localhost`, not `file://`):
    ```bash
-   python3 -m http.server 8000 --directory web
+   python3 -m http.server 8000 --directory docs
    ```
    Then open `http://localhost:8000` in **Google Chrome** or **Microsoft Edge** (defaults to Japanese; switchable to English via the top-right toggle or `?lang=en`).
 2. Attach your Grove device (e.g. **M5Stack Unit GPS v1.1 / AT6668**) to the Unit C6L's Grove port, connect the Unit C6L via USB-C, and close any app holding its COM port.
@@ -39,7 +39,7 @@ No Python, PlatformIO, or `esptool` installation is required for end users. The 
 6. When done, press the physical **RESET** button (or unplug/replug USB-C) to boot right back into your untouched flash firmware.
 
 ### Updating the Bundled Web Binary (Developers)
-After rebuilding `c6l_ram`, validate and sync the SRAM image and manifest into `web/firmware/`:
+After rebuilding `c6l_ram`, validate and sync the SRAM image and manifest into `docs/firmware/`:
 ```bash
 pio run -e c6l_ram
 python3 scripts/sync_web_firmware.py

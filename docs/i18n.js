@@ -64,7 +64,7 @@ export const TRANSLATIONS = {
       successStep3:
         "作業が終わったら、本体の物理 <strong>RESET</strong> ボタンを押す（または USB-C を抜き差しする）だけで、手つかずの Flash 内ファームウェア（Meshtastic など）に戻ります。",
       wiringNote:
-        "<code>GPIO 6</code> は内蔵 0.66 インチ OLED の SPI CS に接続されており、Grove ポートには出ていません。誤操作によるリセットを防ぐため、ブリッジ動作中は前面ユーザーボタンを意図的に無効化しています。",
+        "<code>GPIO 6</code> は内蔵 0.66 インチ OLED の SPI CS に接続されており、Grove ポートには出ていません。前面ユーザーボタン（<code>PI4IO P0</code>）は OLED 画面のオン／オフ切り替え専用です（焼き付き防止のため低輝度で動作し、通信中の切り替えは自動的に遅延されます）。",
       guideStep1:
         "GNSS モジュール（M5Stack Unit GPS v1.1 など）を Unit C6L の Grove ポートに接続し、Unit C6L を USB-C で PC に接続します。",
       guideStep2:
@@ -86,8 +86,8 @@ export const TRANSLATIONS = {
       compatFileProtocol:
         "<h2>WebSerial にはローカルサーバーまたは HTTPS が必要です</h2>" +
         "<p>ブラウザは <code>file://</code> ページでは WebSerial API を無効化します。" +
-        "<code>web/</code> を GitHub Pages（HTTPS）で公開するか、ローカルで " +
-        "<code>python -m http.server 8000 --directory web</code> を実行し、" +
+        "<code>docs/</code> を GitHub Pages（HTTPS）で公開するか、ローカルで " +
+        "<code>python -m http.server 8000 --directory docs</code> を実行し、" +
         "Chrome または Edge で <code>http://localhost:8000</code> を開いてください。</p>",
       compatNoWebSerial:
         "<h2>WebSerial 対応ブラウザが必要です</h2>" +
@@ -100,7 +100,7 @@ export const TRANSLATIONS = {
       fwLoadingDetails: "firmware/manifest.json を確認中…",
       fwFileProtocolTitle: "file:// では同梱イメージを自動取得できません",
       fwFileProtocolDetails:
-        "web/ を HTTPS または localhost 経由で開くか、下からローカルの .bin を選択してください。",
+        "docs/ を HTTPS または localhost 経由で開くか、下からローカルの .bin を選択してください。",
       fwFetchErrTitle: "同梱 RAM イメージを読み込めませんでした",
       fwFetchErrDetails: "下からローカルの .pio/build/c6l_ram/firmware.bin を選択してください。",
       fwCustomLabel: (name) => `ローカルファイル: ${name}`,
@@ -231,7 +231,7 @@ export const TRANSLATIONS = {
       successStep3:
         "When finished, press the physical <strong>RESET</strong> button (or unplug/replug USB-C) to boot straight back into your untouched flash firmware (e.g. Meshtastic).",
       wiringNote:
-        "<code>GPIO 6</code> is wired internally to the 0.66&quot; OLED Chip Select and is not on the Grove port. The front User Button is intentionally ignored while the bridge runs to prevent accidental resets.",
+        "<code>GPIO 6</code> is wired internally to the 0.66&quot; OLED Chip Select and is not on the Grove port. The front User Button (<code>PI4IO P0</code>) toggles the OLED display on/off (low burn-in-safe brightness; screen changes defer automatically during active serial bursts and never reset the device).",
       guideStep1:
         "Plug your GNSS module (e.g. M5Stack Unit GPS v1.1) into the Unit C6L's Grove port, then connect Unit C6L to your PC via USB-C.",
       guideStep2:
@@ -253,8 +253,8 @@ export const TRANSLATIONS = {
       compatFileProtocol:
         "<h2>Local server or HTTPS required for WebSerial</h2>" +
         "<p>Browsers disable the WebSerial API on <code>file://</code> pages. " +
-        "Host <code>web/</code> on GitHub Pages (HTTPS) or run locally via " +
-        "<code>python -m http.server 8000 --directory web</code> and open " +
+        "Host <code>docs/</code> on GitHub Pages (HTTPS) or run locally via " +
+        "<code>python -m http.server 8000 --directory docs</code> and open " +
         "<code>http://localhost:8000</code> in Chrome or Edge.</p>",
       compatNoWebSerial:
         "<h2>WebSerial browser required</h2>" +
@@ -267,7 +267,7 @@ export const TRANSLATIONS = {
       fwLoadingDetails: "Checking firmware/manifest.json…",
       fwFileProtocolTitle: "Bundled fetch unavailable on file://",
       fwFileProtocolDetails:
-        "Serve web/ over HTTPS or localhost, or select a local .bin below.",
+        "Serve docs/ over HTTPS or localhost, or select a local .bin below.",
       fwFetchErrTitle: "Could not load bundled RAM image",
       fwFetchErrDetails: "Choose a local .pio/build/c6l_ram/firmware.bin below.",
       fwCustomLabel: (name) => `Custom file: ${name}`,
