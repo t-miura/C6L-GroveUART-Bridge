@@ -18,6 +18,33 @@ Designed for critical one-time or recurring serial operations against a UART dev
   - 40 MHz XTAL clock for UART1 (`< 0.1%` baud error) and low RX timeout (`2` symbol periods) for responsive firmware updater ACK/NAK handshakes.
   - Completely silent ESP-IDF console (`CONFIG_ESP_CONSOLE_NONE=y`, `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`) so zero log bytes ever pollute the data stream.
 - **Compact 64×48 OLED Status UI:** Displays run mode (`RAM`/`FLS`), framing (`8N1`), USB link state, large current baud rate, and live TX/RX activity indicators + byte counters.
+- **Zero-CLI WebSerial RAM Loader (`web/`):** Self-contained static web app (default Japanese UI with live `日本語` / `English` toggle) that loads the bridge straight into ESP32-C6 SRAM from desktop Chrome or Edge and immediately releases the COM port for **GnssToolKit3** on Windows.
+
+---
+
+## Quick Start — Browser WebSerial Loader (Easiest for Windows & GnssToolKit3)
+
+No Python, PlatformIO, or `esptool` installation is required for end users. The `web/` directory is a zero-dependency static site implementing strictly RAM-only ESP32-C6 ROM opcodes (`SYNC`, `GET_SECURITY_INFO`, `MEM_BEGIN`, `MEM_DATA`, `MEM_END`) — no flash erase/write or eFuse commands exist in the loader.
+
+### Using the Web Loader
+1. Host `web/` on any HTTPS static host (e.g. GitHub Pages) **or** serve it locally over `localhost` (WebSerial requires HTTPS or `localhost`, not `file://`):
+   ```bash
+   python3 -m http.server 8000 --directory web
+   ```
+   Then open `http://localhost:8000` in **Google Chrome** or **Microsoft Edge** (defaults to Japanese; switchable to English via the top-right toggle or `?lang=en`).
+2. Attach your Grove device (e.g. **M5Stack Unit GPS v1.1 / AT6668**) to the Unit C6L's Grove port, connect the Unit C6L via USB-C, and close any app holding its COM port.
+3. Click **接続して RAM にブリッジを起動** (*Connect & Load Bridge into RAM*) and select *USB JTAG/serial debug unit* (`303A:1001`).
+4. Wait ~2 seconds until the green completion banner appears and the C6L OLED shows `RAM 8N1` / `115200`. The browser automatically releases the COM port.
+5. Open **GnssToolKit3** (or any serial tool) on the **same COM port** at `115200 8N1` to run AT6668 firmware updates (`.ubf`) or configuration changes.
+6. When done, press the physical **RESET** button (or unplug/replug USB-C) to boot right back into your untouched flash firmware.
+
+### Updating the Bundled Web Binary (Developers)
+After rebuilding `c6l_ram`, validate and sync the SRAM image and manifest into `web/firmware/`:
+```bash
+pio run -e c6l_ram
+python3 scripts/sync_web_firmware.py
+node tools/test_web_loader.mjs
+```
 
 ---
 
@@ -34,7 +61,7 @@ Designed for critical one-time or recurring serial operations against a UART dev
 
 ---
 
-## Quick Start — RAM-Only Mode (Recommended, No Flashing)
+## Quick Start — CLI RAM-Only Mode (PlatformIO / esptool)
 
 ### 1. Build
 ```bash
@@ -135,4 +162,7 @@ python3 tools/verify_bridge.py --port /dev/cu.usbmodem1101 --gnss
 
 # Also test transient 115200 -> 38400 -> 115200 baud switching on AT6668:
 python3 tools/verify_bridge.py --port /dev/cu.usbmodem1101 --gnss --gnss-baud-switch
+
+# Run WebSerial RAM loader unit + mock-ROM protocol tests (Node.js):
+node tools/test_web_loader.mjs
 ```
