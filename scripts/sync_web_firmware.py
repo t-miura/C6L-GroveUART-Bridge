@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy and validate the pure-RAM c6l_ram binary into web/firmware/ with manifest.json."""
+"""Copy and validate the pure-RAM c6l_ram binary into docs/firmware/ with manifest.json."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC_BIN = ROOT / ".pio" / "build" / "c6l_ram" / "firmware.bin"
-OUT_DIR = ROOT / "web" / "firmware"
+OUT_DIR = ROOT / "docs" / "firmware"
 OUT_BIN = OUT_DIR / "c6l-grove-uart-bridge-ram.bin"
 OUT_MANIFEST = OUT_DIR / "manifest.json"
 
