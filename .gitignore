@@ -7,6 +7,6 @@ sdkconfig.*
 __pycache__/
 .DS_Store
 *.bin
-!web/firmware/*.bin
+!docs/firmware/*.bin
 *.elf
 *.map
