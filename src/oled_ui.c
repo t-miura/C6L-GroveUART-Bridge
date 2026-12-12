@@ -9,11 +9,19 @@
 #include "freertos/task.h"
 #include "oled_ssd1306.h"
 #include "uart_bridge.h"
+#include "usb_cdc_jtag.h"
 
-#define UI_REFRESH_MS           80
+#define UI_LOOP_ON_IDLE_MS      80
+#define UI_LOOP_ON_BUSY_MS      100
+#define UI_LOOP_OFF_MS          120
+#define UI_REFRESH_IDLE_US      80000LL  /* 12.5 Hz when bridge is idle */
+#define UI_REFRESH_BUSY_US      200000LL /* 5 Hz during sustained serial bursts */
+#define UI_BRIDGE_QUIET_US      25000LL  /* 25 ms without TX/RX = safe quiet window */
+#define UI_BTN_BUSY_POLL_US     400000LL /* Max I2C poll deferral under nonstop load */
+#define UI_TOGGLE_MAX_DEFER_US  600000LL /* Max OLED power-toggle deferral under nonstop load */
 #define UI_ACTIVITY_PULSE_US    160000LL /* 160 ms visible blink per TX/RX burst */
-#define UI_TASK_PRIO            2
-#define UI_TASK_STACK           2560
+#define UI_TASK_PRIO            1        /* Strictly lowest app priority (bridge is 15/16) */
+#define UI_TASK_STACK           3072
 
 #ifndef BRIDGE_RUN_MODE_RAM
 #define BRIDGE_RUN_MODE_RAM     1
@@ -126,15 +134,77 @@ static void render_frame(const bridge_stats_t *st)
     (void)oled_flush();
 }
 
+static bool bridge_is_quiet(const bridge_stats_t *st, int64_t now)
+{
+    if (usb_cdc_rx_available() > 0U) {
+        return false;
+    }
+    if (st->tx_last_us > 0 && (now - st->tx_last_us) < UI_BRIDGE_QUIET_US) {
+        return false;
+    }
+    if (st->rx_last_us > 0 && (now - st->rx_last_us) < UI_BRIDGE_QUIET_US) {
+        return false;
+    }
+    return true;
+}
+
 static void oled_ui_task(void *arg)
 {
     (void)arg;
     bridge_stats_t st;
+    bool screen_on = oled_is_on();
+    bool desired_on = screen_on;
+    bool toggle_pending = false;
+    int64_t toggle_requested_us = 0;
+    int64_t last_draw_us = -UI_REFRESH_IDLE_US;
+    int64_t last_btn_poll_us = 0;
 
     while (1) {
         uart_bridge_get_stats(&st);
-        render_frame(&st);
-        vTaskDelay(pdMS_TO_TICKS(UI_REFRESH_MS));
+        int64_t now = esp_timer_get_time();
+        bool quiet = bridge_is_quiet(&st, now);
+
+        /* Poll PI4IO P0 button only during quiet gaps (or at bounded intervals if
+         * traffic is nonstop); PI4IO hardware latches IRQ_STA so quick taps aren't lost. */
+        if (quiet || (now - last_btn_poll_us) >= UI_BTN_BUSY_POLL_US) {
+            last_btn_poll_us = now;
+            if (board_c6l_poll_user_button()) {
+                desired_on = !desired_on;
+                if (desired_on != screen_on) {
+                    if (!toggle_pending) {
+                        toggle_pending = true;
+                        toggle_requested_us = now;
+                    }
+                } else {
+                    toggle_pending = false;
+                }
+            }
+        }
+
+        /* Defer OLED power-state transitions until the bridge hits a quiet gap
+         * (with a bounded cap so nonstop streams still honor the button cleanly). */
+        if (toggle_pending && (quiet || (now - toggle_requested_us) >= UI_TOGGLE_MAX_DEFER_US)) {
+            if (desired_on) {
+                /* Populate fresh frame in GDDRAM first to avoid stale flash on wake */
+                render_frame(&st);
+                (void)oled_set_power(true);
+            } else {
+                (void)oled_set_power(false);
+            }
+            screen_on = desired_on;
+            toggle_pending = false;
+            last_draw_us = now;
+        } else if (screen_on) {
+            int64_t refresh_us = quiet ? UI_REFRESH_IDLE_US : UI_REFRESH_BUSY_US;
+            if ((now - last_draw_us) >= refresh_us) {
+                render_frame(&st);
+                last_draw_us = now;
+            }
+        }
+
+        uint32_t sleep_ms = screen_on ? (quiet ? UI_LOOP_ON_IDLE_MS : UI_LOOP_ON_BUSY_MS)
+                                      : UI_LOOP_OFF_MS;
+        vTaskDelay(pdMS_TO_TICKS(sleep_ms));
     }
 }
 
