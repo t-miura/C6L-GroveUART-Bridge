@@ -16,6 +16,7 @@
 #define OLED_SPI_CHUNK_MAX  64U /* GPSPI2 hardware buffer size in bytes */
 
 static bool s_oled_ready = false;
+static bool s_oled_on = false;
 static uint8_t s_fb[OLED_FB_SIZE];
 
 static void oled_spi_init_hw(void)
@@ -121,9 +122,9 @@ esp_err_t oled_ssd1306_init(void)
         0xA0,                      /* SEGREMAP = col 0 -> SEG0 (Unit C6L upright) */
         0xC0,                      /* COMSCANINC = COM0 -> COM[N-1] (Unit C6L upright) */
         0xDA, 0x12,                /* SETCOMPINS = alternative, no L/R remap */
-        0x81, 0xA0,                /* SETCONTRAST = medium-bright */
-        0xD9, 0xF1,                /* SETPRECHARGE */
-        0xDB, 0x40,                /* SETVCOMDETECT */
+        0x81, C6L_OLED_CONTRAST,   /* SETCONTRAST = dim anti-burn-in brightness */
+        0xD9, 0x22,                /* SETPRECHARGE = gentle standard pre-charge */
+        0xDB, 0x20,                /* SETVCOMDETECT = 0.77xVCC (lower luminance) */
         0xA4,                      /* DISPLAYALLON_RESUME */
         0xA6,                      /* NORMALDISPLAY */
         0x2E,                      /* DEACTIVATE_SCROLL */
@@ -132,6 +133,7 @@ esp_err_t oled_ssd1306_init(void)
 
     oled_spi_tx_bytes(init_seq, sizeof(init_seq), false);
     s_oled_ready = true;
+    s_oled_on = true;
 
     oled_clear();
     return oled_flush();
@@ -273,4 +275,36 @@ esp_err_t oled_flush(void)
     oled_spi_tx_bytes(window_cmds, sizeof(window_cmds), false);
     oled_spi_tx_bytes(s_fb, sizeof(s_fb), true);
     return ESP_OK;
+}
+
+esp_err_t oled_set_power(bool on)
+{
+    if (!s_oled_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (s_oled_on == on) {
+        return ESP_OK;
+    }
+
+    if (on) {
+        static const uint8_t wake_seq[] = {
+            0x8D, 0x14, /* CHARGEPUMP = enable internal VCC */
+            0xAF,       /* DISPLAYON */
+        };
+        oled_spi_tx_bytes(wake_seq, sizeof(wake_seq), false);
+    } else {
+        static const uint8_t sleep_seq[] = {
+            0xAE,       /* DISPLAYOFF */
+            0x8D, 0x10, /* CHARGEPUMP = disable internal VCC (true sleep) */
+        };
+        oled_spi_tx_bytes(sleep_seq, sizeof(sleep_seq), false);
+    }
+
+    s_oled_on = on;
+    return ESP_OK;
+}
+
+bool oled_is_on(void)
+{
+    return s_oled_ready && s_oled_on;
 }

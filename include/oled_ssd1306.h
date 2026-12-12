@@ -46,6 +46,18 @@ void oled_draw_num_7x12_centered(int y, const char *s, bool on);
 /** Flush the 384-byte framebuffer to the SSD1306 over SPI2. */
 esp_err_t oled_flush(void);
 
+/**
+ * @brief Turn the OLED panel ON or OFF (true SSD1306 sleep mode).
+ *
+ * When disabled, sends DISPLAYOFF (0xAE) and disables the internal charge pump
+ * (0x8D, 0x10) so the panel emits zero light and experiences zero burn-in.
+ * When re-enabled, re-enables the charge pump (0x8D, 0x14) and DISPLAYON (0xAF).
+ */
+esp_err_t oled_set_power(bool on);
+
+/** Return true if the OLED panel is currently powered ON. */
+bool oled_is_on(void);
+
 #ifdef __cplusplus
 }
 #endif
