@@ -1,0 +1,21 @@
+{
+  "name": "C6L-GroveUART-Bridge (RAM)",
+  "version": "0.1.0",
+  "git_rev": "a45496c",
+  "file": "firmware/c6l-grove-uart-bridge-ram.bin",
+  "chip": "ESP32-C6",
+  "chip_id": 13,
+  "entrypoint": "0x40800f32",
+  "size": 124144,
+  "sha256": "e7df3dce78bbabff7639ae91142bca491f710af576f630791a2b5d90cf3f93c3",
+  "segments": [
+    {
+      "addr": "0x40800000",
+      "size": 123628
+    },
+    {
+      "addr": "0x408276b0",
+      "size": 440
+    }
+  ]
+}
