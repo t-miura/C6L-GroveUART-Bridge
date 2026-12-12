@@ -1,0 +1,25 @@
+# Shared ESP-IDF configuration for C6L-GroveUART-Bridge (ESP32-C6)
+
+# Keep USB-Serial-JTAG PHY/clock alive across startup, while completely
+# silencing primary & secondary consoles so no log/banner bytes ever touch USB.
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL_NONE=y
+
+# Performance & scheduling
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Minimal RAM footprint & deterministic failure mode
+CONFIG_LIBC_NEWLIB_NANO_FORMAT=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y
+CONFIG_ESP_DEBUG_STUBS_ENABLE=n
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
+CONFIG_VFS_SUPPORT_TERMIOS=n
+CONFIG_VFS_SUPPORT_SELECT=n
+
+# Disable task watchdog resets during continuous high-rate transfers
+CONFIG_ESP_TASK_WDT_EN=n

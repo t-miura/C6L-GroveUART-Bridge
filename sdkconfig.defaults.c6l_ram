@@ -1,0 +1,4 @@
+# RAM-only execution (loaded via `esptool --chip esp32c6 --no-stub load-ram`)
+# Pure RAM mode excludes SPI flash, MMU, cache, and partition drivers entirely.
+CONFIG_APP_BUILD_TYPE_RAM=y
+CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y
