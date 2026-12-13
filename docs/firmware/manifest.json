@@ -1,25 +1,62 @@
 {
-  "name": "C6L-GroveUART-Bridge (RAM)",
-  "version": "0.1.0",
-  "git_rev": "a2ca5c0",
-  "file": "firmware/c6l-grove-uart-bridge-ram.bin",
-  "chip": "ESP32-C6",
-  "chip_id": 13,
-  "entrypoint": "0x40800f32",
-  "size": 125008,
-  "sha256": "a3e76b039fa27b56ceda3b424cec165658295e0d172ea76521e37c53f5313671",
-  "segments": [
-    {
-      "addr": "0x40800000",
-      "size": 103548
+  "version": "0.2.0",
+  "git_rev": "3a2557a",
+  "devices": {
+    "c6l": {
+      "id": "c6l",
+      "name": "Unit C6L \u2014 Grove UART Bridge (RAM)",
+      "version": "0.2.0",
+      "git_rev": "3a2557a",
+      "file": "firmware/c6l-grove-uart-bridge-ram.bin",
+      "chip": "ESP32-C6",
+      "chip_id": 13,
+      "entrypoint": "0x40800f22",
+      "size": 125152,
+      "sha256": "f58d00706f2e246cde9a4c8bb431269a66ef36da27f910e0097f7ea4d0abab41",
+      "segments": [
+        {
+          "addr": "0x40800000",
+          "size": 103688
+        },
+        {
+          "addr": "0x40819510",
+          "size": 20932
+        },
+        {
+          "addr": "0x40827ac0",
+          "size": 440
+        }
+      ]
     },
-    {
-      "addr": "0x40819480",
-      "size": 20932
-    },
-    {
-      "addr": "0x40827a30",
-      "size": 440
+    "cardputer_adv": {
+      "id": "cardputer_adv",
+      "name": "Cardputer ADV + Cap LoRa-1262 \u2014 GNSS UART Bridge (RAM)",
+      "version": "0.2.0",
+      "git_rev": "3a2557a",
+      "file": "firmware/cardputer-adv-gnss-uart-bridge-ram.bin",
+      "chip": "ESP32-S3",
+      "chip_id": 9,
+      "entrypoint": "0x4037a218",
+      "size": 129696,
+      "sha256": "bcc564ec37319fa61cc00f46b2f6f8ca7ccb4ea9003f3d8ead48f31f8f455e1c",
+      "segments": [
+        {
+          "addr": "0x3fca1900",
+          "size": 24624
+        },
+        {
+          "addr": "0x3fcb0680",
+          "size": 412
+        },
+        {
+          "addr": "0x40378000",
+          "size": 104536
+        },
+        {
+          "addr": "0x50000000",
+          "size": 32
+        }
+      ]
     }
-  ]
+  }
 }

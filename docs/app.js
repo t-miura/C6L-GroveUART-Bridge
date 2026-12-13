@@ -1,20 +1,27 @@
 import {
-  ESP32C6_USB_FILTER,
+  ESP_USB_JTAG_FILTER,
   hex32,
-  loadEsp32C6RamImage,
+  loadEspRamImage,
   parseAndValidateRamImage,
-} from "./esp32c6_ram_loader.js";
+} from "./esp_ram_loader.js";
 import {
+  DEVICE_SPECS,
   applyStaticTranslations,
+  detectInitialDevice,
   detectInitialLang,
   getBundle,
+  saveDevice,
   saveLang,
 } from "./i18n.js";
 
 const els = {
   compatAlert: document.getElementById("compat-alert"),
+  deviceRadios: document.querySelectorAll('input[name="device"]'),
   fwName: document.getElementById("fw-name"),
   fwDetails: document.getElementById("fw-details"),
+  previewC6l: document.getElementById("preview-c6l"),
+  previewCardputerAdv: document.getElementById("preview-cardputer-adv"),
+  deviceNote: document.getElementById("device-note"),
   loadBtn: document.getElementById("load-btn"),
   optAllPorts: document.getElementById("opt-all-ports"),
   optSkipReset: document.getElementById("opt-skip-reset"),
@@ -26,6 +33,17 @@ const els = {
   errorAlert: document.getElementById("error-alert"),
   errorMsg: document.getElementById("error-msg"),
   successAlert: document.getElementById("success-alert"),
+  successHeading: document.getElementById("success-heading"),
+  successSteps: document.getElementById("success-steps"),
+  summaryWiring: document.getElementById("summary-wiring"),
+  wiringCaption: document.getElementById("wiring-caption"),
+  wiringHead: document.getElementById("wiring-head"),
+  wiringBody: document.getElementById("wiring-body"),
+  wiringNote: document.getElementById("wiring-note"),
+  summaryGuide: document.getElementById("summary-guide"),
+  guideSteps: document.getElementById("guide-steps"),
+  summaryTrouble: document.getElementById("summary-trouble"),
+  troubleList: document.getElementById("trouble-list"),
   logDetails: document.getElementById("log-details"),
   logOutput: document.getElementById("log-output"),
   copyLogBtn: document.getElementById("copy-log-btn"),
@@ -33,8 +51,13 @@ const els = {
 };
 
 let currentLang = detectInitialLang();
-let bundledBuffer = null;
-let bundledManifest = null;
+let currentDevice = detectInitialDevice();
+
+/* Per-device cached bundled firmware: { [deviceId]: { manifest, buffer, info } } */
+let manifestData = null;
+const bundledCache = {};
+let manifestFetchError = false;
+
 let activeBuffer = null;
 let activeInfo = null;
 let activeCustomFileName = null;
@@ -47,6 +70,14 @@ let copyResetTimer = null;
 
 function t() {
   return getBundle(currentLang);
+}
+
+function devSpec() {
+  return DEVICE_SPECS[currentDevice] || DEVICE_SPECS.c6l;
+}
+
+function devCopy() {
+  return t().devices[currentDevice] || t().devices.c6l;
 }
 
 function timestamp() {
@@ -62,10 +93,11 @@ function appendLog(msg) {
 
 function renderStatus() {
   const dyn = t().dynamic;
-  let text = dyn.statusReady;
+  const copy = devCopy();
+  let text = copy.statusReady;
   switch (statusState.kind) {
     case "ready":
-      text = dyn.statusReady;
+      text = copy.statusReady;
       break;
     case "custom-ready":
       text = dyn.statusCustomReady;
@@ -77,13 +109,18 @@ function renderStatus() {
       text = dyn.statusCancelled;
       break;
     case "done":
-      text = dyn.statusDone;
+      text = dyn.statusDone(copy.shortName);
       break;
     case "failed":
       text = dyn.statusFailed;
       break;
     case "stage":
-      text = dyn.stageText(statusState.stage, statusState.sentBytes, statusState.totalBytes);
+      text = dyn.stageText(
+        statusState.stage,
+        statusState.chipName || devSpec().chipName,
+        statusState.sentBytes,
+        statusState.totalBytes
+      );
       break;
   }
 
@@ -102,12 +139,68 @@ function setStatusState(nextState) {
   renderStatus();
 }
 
+function renderDeviceContent() {
+  const copy = devCopy();
+  const spec = devSpec();
+
+  for (const radio of els.deviceRadios) {
+    radio.checked = radio.value === currentDevice;
+  }
+
+  els.previewC6l.hidden = spec.displayKind !== "oled";
+  els.previewCardputerAdv.hidden = spec.displayKind !== "lcd";
+
+  if (copy.noteHtml) {
+    els.deviceNote.innerHTML = copy.noteHtml;
+    els.deviceNote.hidden = false;
+  } else {
+    els.deviceNote.innerHTML = "";
+    els.deviceNote.hidden = true;
+  }
+
+  els.loadBtn.textContent = copy.loadBtn;
+
+  /* Success banner copy */
+  els.successHeading.textContent = copy.successHeading;
+  els.successSteps.innerHTML = copy.successSteps.map((s) => `<li>${s}</li>`).join("");
+
+  /* Wiring table */
+  els.summaryWiring.textContent = copy.summaryWiring;
+  els.wiringCaption.textContent = copy.wiringCaption;
+  els.wiringHead.innerHTML = copy.wiringHead
+    .map((h) => `<th scope="col">${h}</th>`)
+    .join("");
+  els.wiringBody.innerHTML = copy.wiringRows
+    .map(
+      (row) =>
+        `<tr><th scope="row">${row[0]}</th>` +
+        row
+          .slice(1)
+          .map((cell) => `<td>${cell}</td>`)
+          .join("") +
+        `</tr>`
+    )
+    .join("");
+  els.wiringNote.innerHTML = copy.wiringNote;
+
+  /* Quick guide */
+  els.summaryGuide.textContent = copy.summaryGuide;
+  els.guideSteps.innerHTML = copy.guideSteps.map((s) => `<li>${s}</li>`).join("");
+
+  /* Troubleshooting */
+  els.summaryTrouble.textContent = copy.summaryTrouble;
+  els.troubleList.innerHTML = copy.troubleItems.map((s) => `<li>${s}</li>`).join("");
+}
+
 function renderFirmwareMeta() {
   const dyn = t().dynamic;
+  const spec = devSpec();
+  const cached = bundledCache[currentDevice];
+
   if (fwStatusKind === "ready" && activeInfo) {
     const label = activeCustomFileName
       ? dyn.fwCustomLabel(activeCustomFileName)
-      : `${bundledManifest.name} v${bundledManifest.version} (${bundledManifest.git_rev})`;
+      : `${cached.manifest.name} v${cached.manifest.version} (${cached.manifest.git_rev})`;
     const segSummary = activeInfo.segments
       .map((s) => `${hex32(s.addr)} (${(s.length / 1024).toFixed(1)} KB)`)
       .join(" + ");
@@ -115,11 +208,12 @@ function renderFirmwareMeta() {
 
     els.fwName.textContent = label;
     els.fwDetails.textContent = dyn.fwDetails(
+      activeInfo.chipName,
       (activeInfo.fileSize / 1024).toFixed(1),
       segSummary,
       shortHash
     );
-    els.resetBinBtn.hidden = !activeCustomFileName || !bundledBuffer;
+    els.resetBinBtn.hidden = !activeCustomFileName || !cached?.buffer;
     return;
   }
 
@@ -128,7 +222,7 @@ function renderFirmwareMeta() {
     els.fwDetails.textContent = dyn.fwFileProtocolDetails;
   } else if (fwStatusKind === "fetch-error") {
     els.fwName.textContent = dyn.fwFetchErrTitle;
-    els.fwDetails.textContent = dyn.fwFetchErrDetails;
+    els.fwDetails.textContent = dyn.fwFetchErrDetails(spec.pioEnv);
   } else {
     els.fwName.textContent = dyn.fwLoadingTitle;
     els.fwDetails.textContent = dyn.fwLoadingDetails;
@@ -164,6 +258,9 @@ function renderError() {
 function updateButtonState() {
   const webSerialOk = "serial" in navigator && window.isSecureContext;
   els.loadBtn.disabled = busy || !webSerialOk || !activeBuffer;
+  for (const radio of els.deviceRadios) {
+    radio.disabled = busy;
+  }
 }
 
 function setLanguage(lang, persist = false) {
@@ -177,13 +274,19 @@ function setLanguage(lang, persist = false) {
   }
   applyStaticTranslations(currentLang);
   showCompatibilityStatus();
+  renderDeviceContent();
   renderFirmwareMeta();
   renderStatus();
   renderError();
 }
 
-async function applyImageBuffer(buffer, customFileName) {
-  const info = await parseAndValidateRamImage(buffer);
+async function applyImageBuffer(buffer, customFileName, prevalidatedInfo = null) {
+  const targetDevice = currentDevice;
+  const spec = devSpec();
+  const info =
+    prevalidatedInfo || (await parseAndValidateRamImage(buffer, { expectedChipId: spec.chipId }));
+  if (currentDevice !== targetDevice) return;
+
   activeBuffer = buffer;
   activeInfo = info;
   activeCustomFileName = customFileName;
@@ -194,14 +297,36 @@ async function applyImageBuffer(buffer, customFileName) {
   renderError();
 
   const shortHash = info.fileSha256 ? info.fileSha256.slice(0, 12) : "n/a";
+  const cached = bundledCache[currentDevice];
   const logLabel = customFileName
     ? `custom:${customFileName}`
-    : `${bundledManifest.name} v${bundledManifest.version} (${bundledManifest.git_rev})`;
-  appendLog(`Ready: ${logLabel} (${info.fileSize} B, sha256=${shortHash})`);
+    : `${cached?.manifest?.name || spec.chipName} v${cached?.manifest?.version || ""} (${cached?.manifest?.git_rev || ""})`;
+  appendLog(`Ready [${spec.chipName}]: ${logLabel} (${info.fileSize} B, sha256=${shortHash})`);
   updateButtonState();
 }
 
-async function loadBundledFirmware() {
+async function ensureManifest() {
+  if (manifestData) return manifestData;
+  const resp = await fetch("firmware/manifest.json", { cache: "no-cache" });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status} fetching firmware/manifest.json`);
+  }
+  manifestData = await resp.json();
+  return manifestData;
+}
+
+async function loadBundledForCurrentDevice() {
+  const targetDevice = currentDevice;
+  const spec = DEVICE_SPECS[targetDevice];
+
+  activeBuffer = null;
+  activeInfo = null;
+  activeCustomFileName = null;
+  els.customBin.value = "";
+  lastError = null;
+  els.successAlert.hidden = true;
+  renderError();
+
   if (location.protocol === "file:") {
     fwStatusKind = "file-protocol";
     renderFirmwareMeta();
@@ -209,26 +334,68 @@ async function loadBundledFirmware() {
     return;
   }
 
-  try {
-    const manifestResp = await fetch("firmware/manifest.json", { cache: "no-cache" });
-    if (!manifestResp.ok) {
-      throw new Error(`HTTP ${manifestResp.status} fetching firmware/manifest.json`);
+  if (bundledCache[targetDevice]?.buffer) {
+    await applyImageBuffer(bundledCache[targetDevice].buffer, null, bundledCache[targetDevice].info);
+    if (currentDevice === targetDevice) {
+      setStatusState({ kind: "ready", percent: 0 });
     }
-    bundledManifest = await manifestResp.json();
-
-    const binResp = await fetch(bundledManifest.file, { cache: "no-cache" });
-    if (!binResp.ok) {
-      throw new Error(`HTTP ${binResp.status} fetching ${bundledManifest.file}`);
-    }
-    bundledBuffer = await binResp.arrayBuffer();
-
-    await applyImageBuffer(bundledBuffer, null);
-  } catch (err) {
-    fwStatusKind = "fetch-error";
-    renderFirmwareMeta();
-    appendLog(`Bundled firmware fetch error: ${err.message}`);
-    updateButtonState();
+    return;
   }
+
+  fwStatusKind = "loading";
+  renderFirmwareMeta();
+  updateButtonState();
+
+  try {
+    const manifest = await ensureManifest();
+    const entry = manifest.devices?.[targetDevice] || (targetDevice === "c6l" ? manifest : null);
+    if (!entry || !entry.file) {
+      throw new Error(`No manifest entry for device '${targetDevice}'`);
+    }
+
+    const binResp = await fetch(entry.file, { cache: "no-cache" });
+    if (!binResp.ok) {
+      throw new Error(`HTTP ${binResp.status} fetching ${entry.file}`);
+    }
+    const buffer = await binResp.arrayBuffer();
+    const info = await parseAndValidateRamImage(buffer, { expectedChipId: spec.chipId });
+
+    bundledCache[targetDevice] = { manifest: entry, buffer, info };
+
+    if (currentDevice === targetDevice) {
+      await applyImageBuffer(buffer, null, info);
+      if (currentDevice === targetDevice) {
+        setStatusState({ kind: "ready", percent: 0 });
+      }
+    }
+  } catch (err) {
+    manifestFetchError = true;
+    if (currentDevice === targetDevice) {
+      fwStatusKind = "fetch-error";
+      renderFirmwareMeta();
+      appendLog(`Bundled firmware fetch error (${targetDevice}): ${err.message}`);
+      updateButtonState();
+    }
+  }
+}
+
+async function selectDevice(deviceId, persist = true) {
+  if (busy || !(deviceId in DEVICE_SPECS)) return;
+  currentDevice = deviceId;
+  if (persist) {
+    saveDevice(deviceId);
+  }
+  renderDeviceContent();
+  setStatusState({ kind: "ready", percent: 0 });
+  await loadBundledForCurrentDevice();
+}
+
+for (const radio of els.deviceRadios) {
+  radio.addEventListener("change", () => {
+    if (radio.checked && radio.value !== currentDevice) {
+      selectDevice(radio.value, true);
+    }
+  });
 }
 
 for (const btn of els.langButtons) {
@@ -257,9 +424,10 @@ els.customBin.addEventListener("change", async () => {
 });
 
 els.resetBinBtn.addEventListener("click", async () => {
-  if (!bundledBuffer || !bundledManifest) return;
+  const cached = bundledCache[currentDevice];
+  if (!cached?.buffer) return;
   els.customBin.value = "";
-  await applyImageBuffer(bundledBuffer, null);
+  await applyImageBuffer(cached.buffer, null, cached.info);
   setStatusState({ kind: "restored", percent: 0 });
 });
 
@@ -286,7 +454,7 @@ els.loadBtn.addEventListener("click", async () => {
 
   let port;
   try {
-    const reqOpts = els.optAllPorts.checked ? {} : { filters: [ESP32C6_USB_FILTER] };
+    const reqOpts = els.optAllPorts.checked ? {} : { filters: [ESP_USB_JTAG_FILTER] };
     port = await navigator.serial.requestPort(reqOpts);
   } catch (err) {
     if (err.name === "NotFoundError") {
@@ -298,20 +466,23 @@ els.loadBtn.addEventListener("click", async () => {
     return;
   }
 
+  const spec = devSpec();
+  const cached = bundledCache[currentDevice];
   busy = true;
   updateButtonState();
   logLines = [];
   const logLabel = activeCustomFileName
     ? `custom:${activeCustomFileName}`
-    : `${bundledManifest.name} v${bundledManifest.version} (${bundledManifest.git_rev})`;
-  appendLog(`Starting RAM load (${logLabel})…`);
+    : `${cached.manifest.name} v${cached.manifest.version} (${cached.manifest.git_rev})`;
+  appendLog(`Starting ${spec.chipName} RAM load (${logLabel})…`);
 
   try {
-    await loadEsp32C6RamImage(port, activeBuffer, {
+    await loadEspRamImage(port, activeBuffer, {
+      expectedChipId: spec.chipId,
       skipReset: els.optSkipReset.checked,
       onLog: appendLog,
-      onProgress: ({ stage, sentBytes, totalBytes, percent }) =>
-        setStatusState({ kind: "stage", stage, sentBytes, totalBytes, percent }),
+      onProgress: ({ stage, chipName, sentBytes, totalBytes, percent }) =>
+        setStatusState({ kind: "stage", stage, chipName, sentBytes, totalBytes, percent }),
     });
 
     setStatusState({ kind: "done", percent: 100 });
@@ -328,5 +499,7 @@ els.loadBtn.addEventListener("click", async () => {
   }
 });
 
+/* Initial render */
 setLanguage(currentLang, false);
-loadBundledFirmware();
+loadBundledForCurrentDevice();
+void manifestFetchError;

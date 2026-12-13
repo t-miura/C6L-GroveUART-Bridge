@@ -17,6 +17,8 @@
   --brand-dark: #4493f8;
   --brand-hover-light: #0550ae;
   --brand-hover-dark: #6cb0ff;
+  --brand-soft-light: #ddf4ff;
+  --brand-soft-dark: #132842;
   --brand-text-light: #ffffff;
   --brand-text-dark: #08121f;
 
@@ -49,6 +51,7 @@
   --muted: var(--muted-light);
   --brand: var(--brand-light);
   --brand-hover: var(--brand-hover-light);
+  --brand-soft: var(--brand-soft-light);
   --brand-text: var(--brand-text-light);
   --ok-bg: var(--ok-bg-light);
   --ok-border: var(--ok-border-light);
@@ -79,6 +82,7 @@
     --muted: var(--muted-dark);
     --brand: var(--brand-dark);
     --brand-hover: var(--brand-hover-dark);
+    --brand-soft: var(--brand-soft-dark);
     --brand-text: var(--brand-text-dark);
     --ok-bg: var(--ok-bg-dark);
     --ok-border: var(--ok-border-dark);
@@ -102,6 +106,7 @@
     --muted: light-dark(var(--muted-light), var(--muted-dark));
     --brand: light-dark(var(--brand-light), var(--brand-dark));
     --brand-hover: light-dark(var(--brand-hover-light), var(--brand-hover-dark));
+    --brand-soft: light-dark(var(--brand-soft-light), var(--brand-soft-dark));
     --brand-text: light-dark(var(--brand-text-light), var(--brand-text-dark));
     --ok-bg: light-dark(var(--ok-bg-light), var(--ok-bg-dark));
     --ok-border: light-dark(var(--ok-border-light), var(--ok-border-dark));
@@ -152,7 +157,7 @@ body {
 }
 
 .page {
-  max-inline-size: 760px;
+  max-inline-size: 780px;
   margin-inline: auto;
   padding: 1.75rem 1.15rem 3rem;
 }
@@ -198,7 +203,7 @@ header {
   font-size: 0.82rem;
   font-weight: 600;
   line-height: 1;
-  min-block-size: 30px;
+  min-block-size: 32px;
   padding: 0.35rem 0.75rem;
   border-radius: 999px;
   cursor: pointer;
@@ -251,9 +256,140 @@ h1 {
   margin-block-end: 1.1rem;
 }
 
-.card h2 {
-  margin: 0 0 0.75rem;
-  font-size: 1.12rem;
+.step-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0 0 0.9rem;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.3;
+  padding: 0;
+}
+
+.step-num {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.55rem;
+  block-size: 1.55rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Step 1: Accessible radio choice cards (zero layout shift on check) */
+.device-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .device-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.device-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: var(--surface-subtle);
+  cursor: pointer;
+  min-block-size: 48px;
+}
+
+.device-card:hover {
+  border-color: var(--brand);
+}
+
+.device-card:has(> input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.device-card:has(> input:focus-visible) {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.device-card > input[type="radio"] {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin: 0.22rem 0 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.device-card > input[type="radio"]:focus-visible {
+  outline: none; /* Focus ring drawn on the whole choice card */
+}
+
+.device-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.device-card__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.device-card__title {
+  font-weight: 700;
+  font-size: 0.98rem;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.chip-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--brand);
+}
+
+.device-card__desc {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.device-card__meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.inline-note {
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  margin-block-end: 1rem;
 }
 
 .alert {
@@ -326,13 +462,14 @@ h1 {
 .firmware-meta__details {
   margin: 0.2rem 0 0;
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
+/* Unit C6L 64x48 monochrome OLED miniature */
 .oled-preview {
-  inline-size: 128px;
+  inline-size: 132px;
   padding: 0.45rem 0.55rem;
   border-radius: 6px;
   background: #06090d;
@@ -370,6 +507,73 @@ h1 {
   justify-content: space-between;
 }
 
+/* Cardputer ADV 240x135 IPS color LCD miniature */
+.lcd-preview {
+  inline-size: 164px;
+  border-radius: 6px;
+  overflow: clip;
+  background: #0b111a;
+  color: #f8fafc;
+  border: 2px solid #2b3440;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  line-height: 1.22;
+  color-scheme: dark;
+  justify-self: end;
+}
+
+.lcd-preview__bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #0f2942;
+  border-block-end: 1px solid #2563eb;
+  padding: 0.18rem 0.4rem;
+  font-weight: 700;
+}
+
+.lcd-preview__pill {
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 0.6rem;
+  padding: 0.05rem 0.28rem;
+  border-radius: 2px;
+}
+
+.lcd-preview__sub {
+  text-align: center;
+  color: #8498b0;
+  font-size: 0.56rem;
+  padding-block-start: 0.18rem;
+}
+
+.lcd-preview__baud {
+  text-align: center;
+  color: #e0f2fe;
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding-block: 0.06rem 0.14rem;
+  border-block-end: 1px solid #223144;
+  margin-inline: 0.35rem;
+  margin-block-end: 0.16rem;
+}
+
+.lcd-preview__row {
+  display: flex;
+  justify-content: space-between;
+  padding-inline: 0.4rem;
+}
+
+.lcd-preview__foot {
+  margin-block-start: 0.18rem;
+  padding: 0.14rem 0.35rem;
+  background: #111a27;
+  color: #64768c;
+  font-size: 0.55rem;
+  text-align: center;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -383,8 +587,8 @@ h1 {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-block-size: 44px;
-  padding: 0.65rem 1.25rem;
+  min-block-size: 46px;
+  padding: 0.65rem 1.3rem;
   font-family: inherit;
   font-size: 1rem;
   font-weight: 600;
@@ -458,7 +662,7 @@ h1 {
   max-inline-size: 100%;
 }
 
-/* Styled native <progress> following Modern Web Guidance */
+/* Styled native <progress> */
 .progress-wrap {
   margin-block-start: 1rem;
 }
@@ -606,14 +810,21 @@ details:not([open])::details-content {
 
 .details-body p:first-child,
 .details-body ol:first-child,
-.details-body ul:first-child {
+.details-body ul:first-child,
+.details-body .table-wrapper:first-child {
   margin-block-start: 0.85rem;
+}
+
+/* Keyboard-scrollable responsive table container */
+.table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  margin-block-end: 0.35rem;
 }
 
 table {
   inline-size: 100%;
   border-collapse: collapse;
-  margin-block: 0.85rem 0.35rem;
   font-size: 0.9rem;
 }
 
@@ -631,9 +842,15 @@ td {
   border-block-end: 1px solid var(--border);
 }
 
-th {
+thead th {
   background: var(--surface-subtle);
   font-weight: 600;
+  white-space: nowrap;
+}
+
+tbody th {
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 code {

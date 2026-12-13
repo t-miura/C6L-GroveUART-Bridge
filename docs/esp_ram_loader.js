@@ -1,22 +1,57 @@
 /**
- * Zero-dependency WebSerial ESP32-C6 ROM `load-ram` loader.
+ * Zero-dependency WebSerial ESP32-C6 / ESP32-S3 ROM `load-ram` loader.
  *
- * Implements ONLY volatile RAM loading opcodes against the ESP32-C6 ROM
- * bootloader (SYNC, GET_SECURITY_INFO, MEM_BEGIN, MEM_DATA, MEM_END).
- * No SPI flash, erase, or eFuse opcodes exist in this module.
+ * Implements ONLY volatile RAM loading opcodes against the ESP ROM bootloader:
+ *  - SYNC (0x08)
+ *  - GET_SECURITY_INFO (0x14)
+ *  - MEM_BEGIN (0x05), MEM_DATA (0x07), MEM_END (0x06)
+ *  - On ESP32-S3 only: volatile RTC_CNTL WDT/SWD register disable (READ_REG 0x0A,
+ *    WRITE_REG 0x09 strictly on RTC_CNTL_WDT* / SWD* addresses, matching esptool)
+ *
+ * Zero SPI flash, erase, or eFuse opcodes exist in this module.
  */
 
-export const ESP32C6_USB_FILTER = Object.freeze({
+export const ESP_USB_JTAG_FILTER = Object.freeze({
   usbVendorId: 0x303a,
   usbProductId: 0x1001,
 });
 
-export const ESP32C6_CHIP_ID = 13;
+/* Backwards-compatible alias */
+export const ESP32C6_USB_FILTER = ESP_USB_JTAG_FILTER;
 
-const SRAM_START = 0x40800000;
-const SRAM_END = 0x40880000;
-const LPRAM_START = 0x50000000;
-const LPRAM_END = 0x50004000;
+export const ESP32C6_CHIP_ID = 13;
+export const ESP32S3_CHIP_ID = 9;
+
+export const CHIP_PROFILES = Object.freeze({
+  [ESP32C6_CHIP_ID]: Object.freeze({
+    chipId: ESP32C6_CHIP_ID,
+    name: "ESP32-C6",
+    disableWatchdogs: false,
+    ramRanges: Object.freeze([
+      [0x40800000, 0x40880000], /* Internal SRAM */
+      [0x50000000, 0x50004000], /* LP RAM */
+    ]),
+    entryRanges: Object.freeze([
+      [0x40800000, 0x40880000],
+      [0x50000000, 0x50004000],
+    ]),
+  }),
+  [ESP32S3_CHIP_ID]: Object.freeze({
+    chipId: ESP32S3_CHIP_ID,
+    name: "ESP32-S3",
+    disableWatchdogs: true,
+    ramRanges: Object.freeze([
+      [0x3fc88000, 0x3fd00000], /* Internal DRAM */
+      [0x40378000, 0x403e0000], /* Internal D/IRAM (above 32 KB SRAM0 ICache bank) */
+      [0x50000000, 0x50002000], /* RTC Slow RAM */
+      [0x600fe000, 0x60100000], /* RTC Fast RAM */
+    ]),
+    entryRanges: Object.freeze([
+      [0x40378000, 0x403e0000],
+      [0x600fe000, 0x60100000],
+    ]),
+  }),
+});
 
 const SLIP_END = 0xc0;
 const SLIP_ESC = 0xdb;
@@ -25,12 +60,23 @@ const SLIP_ESC_ESC = 0xdd;
 
 const ESP_CHECKSUM_MAGIC = 0xef;
 
-/* Strictly RAM-only ROM opcodes (zero flash/erase/eFuse opcodes) */
+/* Strictly RAM-only ROM opcodes (plus volatile RTC WDT register ops for ESP32-S3) */
 const OP_MEM_BEGIN = 0x05;
 const OP_MEM_END = 0x06;
 const OP_MEM_DATA = 0x07;
 const OP_SYNC = 0x08;
+const OP_WRITE_REG = 0x09;
+const OP_READ_REG = 0x0a;
 const OP_GET_SECURITY_INFO = 0x14;
+
+/* ESP32-S3 volatile RTC_CNTL watchdog registers (matching esptool ESP32S3ROM) */
+const S3_RTC_CNTL_WDTCONFIG0_REG = 0x60008098;
+const S3_RTC_CNTL_WDTWPROTECT_REG = 0x600080b0;
+const S3_RTC_CNTL_WDT_WKEY = 0x50d83aa1;
+const S3_RTC_CNTL_SWD_CONF_REG = 0x600080b4;
+const S3_RTC_CNTL_SWD_WPROTECT_REG = 0x600080b8;
+const S3_RTC_CNTL_SWD_WKEY = 0x8f1d312a;
+const S3_RTC_CNTL_SWD_AUTO_FEED_EN = 0x80000000;
 
 /* 2048 B blocks balance fast Full-Speed USB throughput with smooth UI progress */
 const RAM_BLOCK_SIZE = 0x0800;
@@ -46,13 +92,28 @@ function makeLoaderError(code, message, details = {}) {
   return err;
 }
 
-export function isValidEsp32C6RamRange(addr, length) {
+function inRanges(addr, length, ranges) {
   if (length < 0) return false;
   if (length === 0) return true;
   const end = addr + length;
-  if (addr >= SRAM_START && end <= SRAM_END) return true;
-  if (addr >= LPRAM_START && end <= LPRAM_END) return true;
+  for (const [start, stop] of ranges) {
+    if (addr >= start && end <= stop) return true;
+  }
   return false;
+}
+
+export function getChipProfile(chipId) {
+  return CHIP_PROFILES[chipId] || null;
+}
+
+export function isValidChipRamRange(chipId, addr, length) {
+  const profile = getChipProfile(chipId);
+  if (!profile) return false;
+  return inRanges(addr, length, profile.ramRanges);
+}
+
+export function isValidEsp32C6RamRange(addr, length) {
+  return isValidChipRamRange(ESP32C6_CHIP_ID, addr, length);
 }
 
 export function espChecksum(bytes, state = ESP_CHECKSUM_MAGIC) {
@@ -72,11 +133,16 @@ export function bytesToHex(bytes) {
 }
 
 /**
- * Parse and strictly validate an ESP32-C6 RAM-only firmware image (.bin).
+ * Parse and strictly validate an ESP32-C6 or ESP32-S3 RAM-only firmware image (.bin).
  * Rejects any image containing non-RAM segments, invalid magic/chip ID,
- * or bad XOR checksum / SHA-256 validation digest.
+ * mismatched expectedChipId, or bad XOR checksum / SHA-256 validation digest.
+ *
+ * @param {ArrayBuffer|Uint8Array} buffer
+ * @param {object} [options]
+ * @param {number|null} [options.expectedChipId=null] Enforce specific target chip_id (9 or 13)
  */
-export async function parseAndValidateRamImage(buffer) {
+export async function parseAndValidateRamImage(buffer, options = {}) {
+  const { expectedChipId = null } = options;
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   if (bytes.length < 24) {
     throw makeLoaderError("IMAGE_TOO_SMALL", `Image too small (${bytes.length} bytes).`, {
@@ -98,13 +164,26 @@ export async function parseAndValidateRamImage(buffer) {
       { magic }
     );
   }
-  if (chipId !== ESP32C6_CHIP_ID) {
+
+  const profile = getChipProfile(chipId);
+  if (!profile) {
     throw makeLoaderError(
       "UNSUPPORTED_CHIP_ID",
-      `Unsupported chip ID ${chipId} (expected ${ESP32C6_CHIP_ID} for ESP32-C6).`,
-      { chipId, expectedChipId: ESP32C6_CHIP_ID }
+      `Unsupported chip ID ${chipId} (supported: ESP32-C6=${ESP32C6_CHIP_ID}, ESP32-S3=${ESP32S3_CHIP_ID}).`,
+      { chipId, expectedChipId }
     );
   }
+
+  if (expectedChipId !== null && chipId !== expectedChipId) {
+    const expProfile = getChipProfile(expectedChipId);
+    const expName = expProfile ? expProfile.name : `chip_id=${expectedChipId}`;
+    throw makeLoaderError(
+      "IMAGE_CHIP_MISMATCH",
+      `Image is built for ${profile.name} (chip_id=${chipId}), but selected device expects ${expName} (chip_id=${expectedChipId}).`,
+      { chipId, chipName: profile.name, expectedChipId, expectedChipName: expName }
+    );
+  }
+
   if (segCount < 1 || segCount > 16) {
     throw makeLoaderError(
       "INVALID_SEGMENT_COUNT",
@@ -112,11 +191,12 @@ export async function parseAndValidateRamImage(buffer) {
       { segCount }
     );
   }
-  if (!isValidEsp32C6RamRange(entrypoint, 4)) {
+
+  if (!inRanges(entrypoint, 4, profile.entryRanges)) {
     throw makeLoaderError(
       "ENTRYPOINT_OUT_OF_RAM",
-      `Refusing image: entrypoint ${hex32(entrypoint)} is outside ESP32-C6 internal RAM.`,
-      { entrypoint: hex32(entrypoint) }
+      `Refusing image: entrypoint ${hex32(entrypoint)} is outside ${profile.name} executable internal RAM.`,
+      { entrypoint: hex32(entrypoint), chipName: profile.name }
     );
   }
 
@@ -140,11 +220,11 @@ export async function parseAndValidateRamImage(buffer) {
         { index: i, length }
       );
     }
-    if (!isValidEsp32C6RamRange(addr, length)) {
+    if (!inRanges(addr, length, profile.ramRanges)) {
       throw makeLoaderError(
         "NON_RAM_SEGMENT",
-        `Refusing non-RAM image: segment ${i} (${hex32(addr)}..${hex32(addr + length)}) is outside ESP32-C6 internal RAM.`,
-        { index: i, start: hex32(addr), end: hex32(addr + length) }
+        `Refusing non-RAM image: segment ${i} (${hex32(addr)}..${hex32(addr + length)}) is outside ${profile.name} internal RAM.`,
+        { index: i, start: hex32(addr), end: hex32(addr + length), chipName: profile.name }
       );
     }
 
@@ -201,6 +281,7 @@ export async function parseAndValidateRamImage(buffer) {
 
   return {
     chipId,
+    chipName: profile.name,
     entrypoint,
     fileSize: bytes.length,
     totalPayloadBytes,
@@ -297,7 +378,6 @@ class SlipTransport {
             } else if (b === SLIP_ESC_ESC) {
               cur.push(SLIP_ESC);
             } else {
-              /* Malformed escape — resync on next delimiter */
               inFrame = false;
               cur = [];
             }
@@ -309,7 +389,6 @@ class SlipTransport {
               this._pushFrame(new Uint8Array(cur));
               cur = [];
             }
-            /* Keep inFrame=true so back-to-back single-0xC0 frames decode too */
           } else if (b === SLIP_ESC) {
             escaping = true;
           } else {
@@ -410,28 +489,18 @@ class SlipTransport {
 }
 
 /**
- * ESP32-C6 USB-Serial-JTAG bootloader reset sequence matching
- * esp_pylib.serial_reset.usb_jtag_bootloader_reset (including Windows
- * usbser.sys SET_CONTROL_LINE_STATE propagation via RTS transitions).
- *
- * Polarity mapping (WebSerial === pySerial):
- *   true  = asserted (PIN_LOW)
- *   false = deasserted (PIN_HIGH)
+ * ESP32-C6 / ESP32-S3 USB-Serial-JTAG bootloader reset sequence matching
+ * esptool's USBJTAGSerialReset (including Windows usbser.sys flush quirk).
  */
 async function usbJtagBootloaderReset(port) {
-  /* Idle: DTR=deasserted, RTS=deasserted */
   await port.setSignals({ requestToSend: false, dataTerminalReady: false });
   await sleep(100);
-  /* Set download boot flag: DTR=asserted, RTS=deasserted */
   await port.setSignals({ dataTerminalReady: true, requestToSend: false });
   await sleep(100);
-  /* Pulse chip reset walking through (1, 1) -> (0, 1) matching esptool:
-   * separate RTS re-write forces Windows usbser.sys to flush DTR=false. */
   await port.setSignals({ requestToSend: true });
   await port.setSignals({ dataTerminalReady: false });
   await port.setSignals({ requestToSend: true });
   await sleep(100);
-  /* Release reset */
   await port.setSignals({ dataTerminalReady: false, requestToSend: false });
   await sleep(120);
 }
@@ -481,6 +550,42 @@ async function romCheckCommand(transport, desc, op, data, chk = 0, respDataLen =
   return respDataLen > 0 ? resp.subarray(0, respDataLen) : val;
 }
 
+async function romReadReg(transport, addr) {
+  const payload = new Uint8Array(4);
+  new DataView(payload.buffer).setUint32(0, addr >>> 0, true);
+  return romCheckCommand(transport, `read reg ${hex32(addr)}`, OP_READ_REG, payload);
+}
+
+async function romWriteReg(transport, addr, value, mask = 0xffffffff, delayUs = 0) {
+  const payload = new Uint8Array(16);
+  const dv = new DataView(payload.buffer);
+  dv.setUint32(0, addr >>> 0, true);
+  dv.setUint32(4, value >>> 0, true);
+  dv.setUint32(8, mask >>> 0, true);
+  dv.setUint32(12, delayUs >>> 0, true);
+  await romCheckCommand(transport, `write reg ${hex32(addr)}`, OP_WRITE_REG, payload);
+}
+
+/**
+ * ESP32-S3 USB-Serial-JTAG ROM errata workaround (matches esptool ESP32S3ROM):
+ * disable volatile RTC WDT and enable SWD auto-feed so neither resets the SoC
+ * mid-transfer during load-ram.
+ */
+async function disableEsp32S3Watchdogs(transport) {
+  await romWriteReg(transport, S3_RTC_CNTL_WDTWPROTECT_REG, S3_RTC_CNTL_WDT_WKEY);
+  await romWriteReg(transport, S3_RTC_CNTL_WDTCONFIG0_REG, 0);
+  await romWriteReg(transport, S3_RTC_CNTL_WDTWPROTECT_REG, 0);
+
+  await romWriteReg(transport, S3_RTC_CNTL_SWD_WPROTECT_REG, S3_RTC_CNTL_SWD_WKEY);
+  const swdConf = await romReadReg(transport, S3_RTC_CNTL_SWD_CONF_REG);
+  await romWriteReg(
+    transport,
+    S3_RTC_CNTL_SWD_CONF_REG,
+    (swdConf | S3_RTC_CNTL_SWD_AUTO_FEED_EN) >>> 0
+  );
+  await romWriteReg(transport, S3_RTC_CNTL_SWD_WPROTECT_REG, 0);
+}
+
 async function romSync(transport, attempts = 5) {
   const syncPayload = new Uint8Array(36);
   syncPayload[0] = 0x07;
@@ -493,7 +598,6 @@ async function romSync(transport, attempts = 5) {
     transport.flushFrames();
     try {
       await romCommand(transport, OP_SYNC, syncPayload, 0, 220);
-      /* Drain trailing ROM sync echoes (up to 7) without sending new packets */
       for (let j = 0; j < 7; j++) {
         try {
           await romCommand(transport, null, new Uint8Array(0), 0, 80);
@@ -511,34 +615,43 @@ async function romSync(transport, attempts = 5) {
 }
 
 /**
- * Load a validated ESP32-C6 RAM-only image onto a WebSerial port and execute it.
+ * Load a validated ESP32-C6 or ESP32-S3 RAM-only image onto a WebSerial port and execute it.
  *
  * @param {SerialPort} port WebSerial port selected by user
- * @param {ArrayBuffer|Uint8Array} imageBuffer RAM-only ESP32-C6 firmware.bin
+ * @param {ArrayBuffer|Uint8Array} imageBuffer RAM-only firmware.bin
  * @param {object} [options]
+ * @param {number|null} [options.expectedChipId=null] Expected chip_id (13=ESP32-C6, 9=ESP32-S3)
  * @param {boolean} [options.skipReset=false] Skip USB-JTAG auto-reset if already in ROM DL mode
  * @param {(msg: string) => void} [options.onLog]
- * @param {(p: {phase: string, sentBytes: number, totalBytes: number, percent: number | null}) => void} [options.onProgress]
+ * @param {(p: {stage: string, chipName: string, sentBytes: number, totalBytes: number, percent: number | null}) => void} [options.onProgress]
  */
-export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
-  const { skipReset = false, onLog = () => {}, onProgress = () => {} } = options;
+export async function loadEspRamImage(port, imageBuffer, options = {}) {
+  const {
+    expectedChipId = null,
+    skipReset = false,
+    onLog = () => {},
+    onProgress = () => {},
+  } = options;
 
   onProgress({
     stage: "validating",
-    phase: "Validating RAM-only firmware image…",
+    chipName: getChipProfile(expectedChipId)?.name || "ESP32",
     sentBytes: 0,
     totalBytes: 0,
     percent: null,
   });
-  const image = await parseAndValidateRamImage(imageBuffer);
+
+  const image = await parseAndValidateRamImage(imageBuffer, { expectedChipId });
+  const profile = getChipProfile(image.chipId);
+
   onLog(
-    `Validated ESP32-C6 RAM image: ${image.fileSize} B, ${image.segments.length} segments ` +
-      `(${image.totalPayloadBytes} B SRAM), entry=${hex32(image.entrypoint)}`
+    `Validated ${image.chipName} RAM image: ${image.fileSize} B, ${image.segments.length} segments ` +
+      `(${image.totalPayloadBytes} B RAM), entry=${hex32(image.entrypoint)}`
   );
 
   onProgress({
     stage: "opening",
-    phase: "Opening serial port…",
+    chipName: image.chipName,
     sentBytes: 0,
     totalBytes: image.totalPayloadBytes,
     percent: null,
@@ -552,7 +665,7 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
     /* 1. Try syncing immediately in case board is already in ROM download mode */
     onProgress({
       stage: "connecting",
-      phase: "Connecting to ESP32-C6 ROM bootloader…",
+      chipName: image.chipName,
       sentBytes: 0,
       totalBytes: image.totalPayloadBytes,
       percent: null,
@@ -573,15 +686,15 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
     if (!synced) {
       throw makeLoaderError(
         "SYNC_FAILED",
-        "Could not sync with ESP32-C6 ROM bootloader. " +
-          "If the bridge is already running (USB reset is intentionally locked out), " +
-          "press the physical RESET button on the Unit C6L once, wait 1 second, and try again — " +
-          "or hold the side BOOT button while plugging in USB."
+        `Could not sync with ${image.chipName} ROM bootloader. ` +
+          "If the bridge is already running (USB reset is disabled), press the physical RESET button once, " +
+          "wait 1 second, and try again — or hold BOOT/G0 while resetting to enter download mode.",
+        { chipName: image.chipName, chipId: image.chipId }
       );
     }
-    onLog("Synced with ROM bootloader.");
+    onLog(`Synced with ${image.chipName} ROM bootloader.`);
 
-    /* 2. Verify target chip is strictly ESP32-C6 before touching SRAM */
+    /* 2. Verify connected target silicon matches the validated image chip_id */
     const secInfo = await romCheckCommand(
       transport,
       "read chip security info",
@@ -593,16 +706,29 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
     );
     const secView = new DataView(secInfo.buffer, secInfo.byteOffset, secInfo.byteLength);
     const detectedChipId = secView.getUint32(12, true);
-    if (detectedChipId !== ESP32C6_CHIP_ID) {
+    if (detectedChipId !== image.chipId) {
+      const detectedProfile = getChipProfile(detectedChipId);
       throw makeLoaderError(
         "TARGET_CHIP_MISMATCH",
-        `Refusing to load: connected chip ID is ${detectedChipId}, expected ${ESP32C6_CHIP_ID} (ESP32-C6).`,
-        { detectedChipId, expectedChipId: ESP32C6_CHIP_ID }
+        `Refusing to load: connected chip is ${detectedProfile ? detectedProfile.name : `ID ${detectedChipId}`} ` +
+          `(chip_id=${detectedChipId}), expected ${image.chipName} (chip_id=${image.chipId}).`,
+        {
+          detectedChipId,
+          detectedChipName: detectedProfile?.name || null,
+          expectedChipId: image.chipId,
+          expectedChipName: image.chipName,
+        }
       );
     }
-    onLog(`Verified target silicon: ESP32-C6 (chip_id=${detectedChipId}).`);
+    onLog(`Verified target silicon: ${image.chipName} (chip_id=${detectedChipId}).`);
 
-    /* 3. Stream SRAM segments via MEM_BEGIN / MEM_DATA */
+    /* 2b. On ESP32-S3, disable volatile RTC WDT & auto-feed SWD over USJ */
+    if (profile.disableWatchdogs) {
+      await disableEsp32S3Watchdogs(transport);
+      onLog("Disabled volatile ESP32-S3 RTC WDT & enabled SWD auto-feed.");
+    }
+
+    /* 3. Stream RAM segments via MEM_BEGIN / MEM_DATA */
     let sentBytes = 0;
     const t0 = performance.now();
 
@@ -648,7 +774,7 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
         const percent = Math.min(100, Math.round((sentBytes / image.totalPayloadBytes) * 100));
         onProgress({
           stage: "transferring",
-          phase: `Loading into ESP32-C6 SRAM (${(sentBytes / 1024).toFixed(1)} / ${(image.totalPayloadBytes / 1024).toFixed(1)} KB)…`,
+          chipName: image.chipName,
           sentBytes,
           totalBytes: image.totalPayloadBytes,
           percent,
@@ -658,14 +784,14 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
 
     const elapsedSec = Math.max(0.01, (performance.now() - t0) / 1000);
     onLog(
-      `Loaded ${image.totalPayloadBytes} B into SRAM in ${elapsedSec.toFixed(2)} s ` +
+      `Loaded ${image.totalPayloadBytes} B into ${image.chipName} RAM in ${elapsedSec.toFixed(2)} s ` +
         `(${(image.totalPayloadBytes / 1024 / elapsedSec).toFixed(1)} KB/s).`
     );
 
     /* 4. Jump to RAM entrypoint via MEM_END (no_entry=0 -> execute!) */
     onProgress({
       stage: "starting",
-      phase: "Starting bridge in RAM and releasing COM port…",
+      chipName: image.chipName,
       sentBytes: image.totalPayloadBytes,
       totalBytes: image.totalPayloadBytes,
       percent: 100,
@@ -679,13 +805,11 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
     try {
       await romCheckCommand(transport, "execute RAM image (MEM_END)", OP_MEM_END, endPayload, 0, 0, 250);
     } catch {
-      /* Expected with ROM loader: firmware jumps to SRAM immediately and
-       * silences console before ROM finishes transmitting the MEM_END ACK. */
+      /* Expected: firmware starts executing in RAM immediately and silences/switches USB. */
     }
     onLog(`Executed entrypoint ${hex32(image.entrypoint)}.`);
 
-    /* Give early CORE init (~2 ms) plenty of margin to arm usb_uart_chip_rst_dis=1
-     * before closing WebSerial (Windows closes DTR/RTS on port release). */
+    /* Margin for early CORE init / USB handoff before releasing WebSerial */
     await sleep(120);
     return image;
   } finally {
@@ -694,7 +818,13 @@ export async function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
       await port.close();
       onLog("Released serial port cleanly — ready for GnssToolKit3 or any serial app.");
     } catch {
-      /* port may already be closed */
+      /* Port may already be detached (normal on ESP32-S3 USB-OTG re-enumeration) */
+      onLog("Serial port detached cleanly.");
     }
   }
+}
+
+/* Backwards-compatible wrapper for ESP32-C6 callers */
+export function loadEsp32C6RamImage(port, imageBuffer, options = {}) {
+  return loadEspRamImage(port, imageBuffer, { ...options, expectedChipId: ESP32C6_CHIP_ID });
 }

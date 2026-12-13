@@ -4,28 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="M5Stack Unit C6L (ESP32-C6) を Flash・eFuse 無改変で RAM 起動の USB-UART ブリッジに変える WebSerial ローダー。Unit GPS v1.1 (AT6668) や GnssToolKit3 の更新に最適。">
-  <title>C6L-GroveUART-Bridge — Web RAM ローダー</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230969da'/%3E%3Crect x='5' y='6' width='22' height='14' rx='2' fill='%2306090d'/%3E%3Ctext x='16' y='16' font-family='monospace' font-size='8' font-weight='bold' fill='%23dff5ff' text-anchor='middle'%3EC6L%3C/text%3E%3Cpath d='M9 24h14M13 21v6M19 21v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <meta name="description" content="M5Stack Unit C6L (ESP32-C6) および Cardputer ADV + Cap LoRa-1262 (ESP32-S3) を Flash・eFuse 無改変で RAM 起動の USB-UART ブリッジに変える WebSerial ローダー。AT6668 GNSS 更新 (GnssToolKit3) に最適。">
+  <title>M5Stack RAM UART Bridge — Web ローダー</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230969da'/%3E%3Crect x='4' y='5' width='24' height='15' rx='2' fill='%230b111a'/%3E%3Ctext x='16' y='15.5' font-family='monospace' font-size='7.5' font-weight='bold' fill='%23e0f2fe' text-anchor='middle'%3ERAM%3C/text%3E%3Cpath d='M8 24.5h16M12 21.5v6M20 21.5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="page">
     <header>
       <div class="header-top">
-        <p class="eyebrow">M5Stack Unit C6L · ESP32-C6</p>
+        <p class="eyebrow" data-i18n="eyebrow">M5Stack RAM UART Bridge · Unit C6L / Cardputer ADV</p>
         <div class="lang-switch" role="group" aria-label="言語切り替え / Language">
           <button type="button" class="lang-switch__btn" data-lang="ja" aria-pressed="true" lang="ja">日本語</button>
           <button type="button" class="lang-switch__btn" data-lang="en" aria-pressed="false" lang="en">English</button>
         </div>
       </div>
-      <h1 data-i18n="h1">Grove UART ブリッジ — Web RAM ローダー</h1>
+      <h1 data-i18n="h1">M5Stack RAM UART ブリッジ</h1>
       <p class="subtitle" data-i18n="subtitle">
-        M5Stack Unit C6L を一時的にマルチボーレート対応の USB-UART 変換器として動作させます。
-        Flash や eFuse を一切書き換えずに、Chrome / Edge からそのまま Grove 機器（Unit GPS v1.1 / AT6668 + GnssToolKit3 など）の更新や設定が行えます。
+        M5Stack Unit C6L や Cardputer ADV（Cap LoRa-1262）の Flash・eFuse を一切書き換えず、一時的にマルチボーレート対応の USB-UART 変換器として RAM 起動します。Chrome / Edge だけで AT6668 GNSS モジュールの更新（GnssToolKit3）やシリアル設定が行えます。
       </p>
       <ul class="badges">
-        <li data-i18n="badgeSram">100% SRAM 動作</li>
+        <li data-i18n="badgeSram">100% RAM 動作</li>
         <li data-i18n="badgeNoFlash">Flash・eFuse 無改変</li>
         <li data-i18n="badgeNoReset">USB リセット無効化</li>
         <li data-i18n="badgeBaud">マルチボーレート (300–4M bps)</li>
@@ -35,25 +34,90 @@
     <main>
       <div id="compat-alert" class="alert alert--warn" role="alert" hidden></div>
 
+      <!-- Step 1: Device selector (native radio choice cards per Modern Web Guidance) -->
+      <section class="card" aria-labelledby="device-heading">
+        <fieldset class="device-fieldset">
+          <legend id="device-heading" class="step-heading">
+            <span class="step-num" aria-hidden="true">1</span>
+            <span data-i18n="step1Heading">使用するデバイスを選択</span>
+          </legend>
+
+          <div class="device-grid">
+            <label class="device-card" for="dev-c6l">
+              <input type="radio" name="device" id="dev-c6l" value="c6l" checked>
+              <span class="device-card__body">
+                <span class="device-card__top">
+                  <span class="device-card__title">M5Stack Unit C6L</span>
+                  <span class="chip-tag">ESP32-C6</span>
+                </span>
+                <span class="device-card__desc" data-i18n="c6lCardDesc">
+                  Grove ポート（G4 / G5）接続の Unit GPS v1.1 等をブリッジ
+                </span>
+                <span class="device-card__meta" data-i18n="c6lCardMeta">
+                  0.66&quot; OLED 表示 · 同一 COM ポート継続
+                </span>
+              </span>
+            </label>
+
+            <label class="device-card" for="dev-cardputer-adv">
+              <input type="radio" name="device" id="dev-cardputer-adv" value="cardputer_adv">
+              <span class="device-card__body">
+                <span class="device-card__top">
+                  <span class="device-card__title">Cardputer ADV + Cap LoRa-1262</span>
+                  <span class="chip-tag">ESP32-S3</span>
+                </span>
+                <span class="device-card__desc" data-i18n="cpadvCardDesc">
+                  背面 14 ピン拡張の Cap LoRa-1262 内蔵 GNSS（G13 / G15）をブリッジ
+                </span>
+                <span class="device-card__meta" data-i18n="cpadvCardMeta">
+                  1.14&quot; カラー LCD 表示 · 専用 USB CDC ポートへ切替
+                </span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      </section>
+
+      <!-- Step 2: Load bridge into RAM -->
       <section class="card" aria-labelledby="loader-heading">
-        <h2 id="loader-heading" data-i18n="loaderHeading">ブリッジを RAM に読み込む</h2>
+        <h2 id="loader-heading" class="step-heading">
+          <span class="step-num" aria-hidden="true">2</span>
+          <span data-i18n="step2Heading">ブリッジを RAM に読み込む</span>
+        </h2>
 
         <div class="firmware-meta">
-          <div>
+          <div class="firmware-meta__text">
             <p class="firmware-meta__title" id="fw-name">同梱 RAM イメージを読み込み中…</p>
             <p class="firmware-meta__details" id="fw-details">firmware/manifest.json を確認中…</p>
           </div>
-          <div class="oled-preview" aria-hidden="true">
+
+          <!-- Unit C6L 64x48 monochrome OLED preview -->
+          <div class="oled-preview" id="preview-c6l" aria-hidden="true">
             <div class="oled-preview__bar"><span>RAM 8N1</span><span>■</span></div>
             <div class="oled-preview__baud">115200</div>
             <div class="oled-preview__row"><span>TX □</span><span>0</span></div>
             <div class="oled-preview__row"><span>RX □</span><span>0</span></div>
           </div>
+
+          <!-- Cardputer ADV 240x135 color ST7789 LCD preview -->
+          <div class="lcd-preview" id="preview-cardputer-adv" aria-hidden="true" hidden>
+            <div class="lcd-preview__bar">
+              <span>RAM 8N1</span>
+              <span class="lcd-preview__pill">USB</span>
+            </div>
+            <div class="lcd-preview__sub">CAP LORA-1262 G13/G15</div>
+            <div class="lcd-preview__baud">115200</div>
+            <div class="lcd-preview__row"><span>TX □ G13&gt;</span><span>0</span></div>
+            <div class="lcd-preview__row"><span>RX □ G15&lt;</span><span>0</span></div>
+            <div class="lcd-preview__foot">G0:LCD &nbsp; RST:EXIT</div>
+          </div>
         </div>
 
+        <div id="device-note" class="inline-note" hidden></div>
+
         <div class="actions">
-          <button type="button" id="load-btn" class="btn btn--primary" data-i18n="loadBtn" disabled>
-            接続して RAM にブリッジを起動
+          <button type="button" id="load-btn" class="btn btn--primary" disabled>
+            Unit C6L に接続して RAM に起動
           </button>
         </div>
 
@@ -80,7 +144,7 @@
           <div class="progress-header">
             <label for="load-progress" class="visually-hidden" data-i18n="progressLabel">読み込み進捗</label>
             <span id="status-text" role="status" aria-live="polite">
-              準備完了。Unit C6L を USB-C で接続し、上のボタンをクリックしてください。
+              準備完了。デバイスを USB-C で接続し、上のボタンをクリックしてください。
             </span>
             <span class="progress-pct" id="progress-pct" aria-hidden="true">0%</span>
           </div>
@@ -94,75 +158,39 @@
       </div>
 
       <div id="success-alert" class="alert alert--success" role="status" aria-live="polite" hidden>
-        <h3 data-i18n="successHeading">ブリッジが RAM 上で起動しました — COM ポートを解放済みです</h3>
-        <ol>
-          <li data-i18n-html="successStep1">
-            Unit C6L の OLED に <code>RAM 8N1</code> と <code>115200</code> が表示されていることを確認してください。
-          </li>
-          <li data-i18n-html="successStep2">
-            <strong>GnssToolKit3</strong>（または任意のシリアルツール）を開き、<strong>同じ COM ポート</strong>・<code>115200 8N1</code> で接続してください。ファームウェア更新中のボーレート変更は自動追従し、Windows でポートを開閉しても C6L は<strong>リセットされません</strong>。
-          </li>
-          <li data-i18n-html="successStep3">
-            作業が終わったら、本体の物理 <strong>RESET</strong> ボタンを押す（または USB-C を抜き差しする）だけで、手つかずの Flash 内ファームウェア（Meshtastic など）に戻ります。
-          </li>
-        </ol>
+        <h3 id="success-heading">ブリッジが RAM 上で起動しました</h3>
+        <ol id="success-steps"></ol>
       </div>
 
+      <!-- Step 3: Device-specific reference & troubleshooting -->
       <section class="accordion" aria-label="リファレンスとトラブルシューティング" data-i18n-aria-label="accordionAriaLabel">
         <details>
-          <summary data-i18n="summaryWiring">Grove PORT.A / PORT.X 配線表（G4 / G5）</summary>
+          <summary id="summary-wiring">配線・ピン割り当て</summary>
           <div class="details-body">
-            <table>
-              <caption data-i18n="wiringCaption">M5Stack Unit C6L (SKU: U202) HY2.0-4P Grove ピン割り当て</caption>
-              <thead>
-                <tr>
-                  <th scope="col" data-i18n="thWire">配線色</th>
-                  <th scope="col" data-i18n="thPin">Unit C6L ピン</th>
-                  <th scope="col" data-i18n="thRole">ブリッジ側の役割</th>
-                  <th scope="col" data-i18n="thGps">Unit GPS v1.1 (AT6668)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td data-i18n="wireBlack">黒</td><td><code>GND</code></td><td data-i18n="roleGnd">グラウンド</td><td><code>GND</code></td></tr>
-                <tr><td data-i18n="wireRed">赤</td><td><code>5V</code></td><td data-i18n="role5v">5V 電源</td><td><code>5V</code></td></tr>
-                <tr><td data-i18n="wireYellow">黄</td><td><code>GPIO 5 (G5)</code></td><td data-i18n="roleTx">UART1 TX（ホスト → Grove）</td><td><code>UART_RX</code></td></tr>
-                <tr><td data-i18n="wireWhite">白</td><td><code>GPIO 4 (G4)</code></td><td data-i18n="roleRx">UART1 RX（Grove → ホスト）</td><td><code>UART_TX</code></td></tr>
-              </tbody>
-            </table>
-            <p data-i18n-html="wiringNote">
-              <code>GPIO 6</code> は内蔵 0.66 インチ OLED の SPI CS に接続されており、Grove ポートには出ていません。前面ユーザーボタン（<code>PI4IO P0</code>）は OLED 画面のオン／オフ切り替え専用です（焼き付き防止のため低輝度で動作し、通信中の切り替えは自動的に遅延されます）。
-            </p>
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="wiring-caption">
+              <table>
+                <caption id="wiring-caption">ピン割り当て</caption>
+                <thead>
+                  <tr id="wiring-head"></tr>
+                </thead>
+                <tbody id="wiring-body"></tbody>
+              </table>
+            </div>
+            <p id="wiring-note"></p>
           </div>
         </details>
 
         <details>
-          <summary data-i18n="summaryGuide">Windows + GnssToolKit3 (AT6668) クイックガイド</summary>
+          <summary id="summary-guide">Windows + GnssToolKit3 (AT6668) クイックガイド</summary>
           <div class="details-body">
-            <ol>
-              <li data-i18n-html="guideStep1">GNSS モジュール（M5Stack Unit GPS v1.1 など）を Unit C6L の Grove ポートに接続し、Unit C6L を USB-C で PC に接続します。</li>
-              <li data-i18n-html="guideStep2">C6L の COM ポートを使用中のシリアルモニターや Meshtastic アプリがあれば閉じます。</li>
-              <li data-i18n-html="guideStep3"><strong>接続して RAM にブリッジを起動</strong> をクリックし、<em>USB JTAG/serial debug unit</em>（Espressif <code>303A:1001</code>）を選択します。</li>
-              <li data-i18n-html="guideStep4">約 2 秒待ち、緑色の完了バナーが表示され、OLED に <code>RAM 8N1</code> / <code>115200</code> が出たら準備完了です。</li>
-              <li data-i18n-html="guideStep5"><strong>GnssToolKit3</strong> を起動し、同じ COM ポート・<code>115200</code> bps で接続して、ファームウェア更新（<code>.ubf</code>）や各種設定を実行します。</li>
-              <li data-i18n-html="guideStep6">完了後は、本体の物理 <strong>RESET</strong> ボタンを押すか USB-C を抜き差しすると、元の Flash ファームウェアが起動します。</li>
-            </ol>
+            <ol id="guide-steps"></ol>
           </div>
         </details>
 
         <details>
-          <summary data-i18n="summaryTrouble">トラブルシューティング・手動ダウンロードモード</summary>
+          <summary id="summary-trouble">トラブルシューティング・手動ダウンロードモード</summary>
           <div class="details-body">
-            <ul>
-              <li data-i18n-html="troubleRunning">
-                <strong>すでにブリッジが動作中の場合：</strong> ブリッジ動作中は USB（DTR/RTS）経由のリセットを意図的に無効化しているため、再度ロードボタンを押しても自動リセットできません。本体の物理 <strong>RESET</strong> ボタンを 1 回押して通常の Flash ファームウェアへ戻し、1 秒待ってからもう一度実行してください。
-              </li>
-              <li data-i18n-html="troubleBoot">
-                <strong>自動リセットに失敗する場合：</strong> Unit C6L 側面の <strong>BOOT</strong> ボタンを押しながら USB-C を接続（または BOOT を押しながら RESET を短押し）し、<em>自動リセットをスキップ</em> にチェックを入れてから実行してください。
-              </li>
-              <li data-i18n-html="troubleBusy">
-                <strong>Windows でポートを開けない場合：</strong> 同じ COM ポートを使用している GnssToolKit3・Arduino IDE・Tera Term・PuTTY、または他の WebSerial タブを閉じてください。
-              </li>
-            </ul>
+            <ul id="trouble-list"></ul>
           </div>
         </details>
 
@@ -170,7 +198,7 @@
           <summary data-i18n="summaryLog">詳細転送ログ</summary>
           <div class="details-body">
             <div class="log-toolbar">
-              <span id="log-label" data-i18n="logLabel">ROM ローダーイベント（RAM 専用コマンドのみ使用: SYNC, GET_SECURITY_INFO, MEM_BEGIN/DATA/END）</span>
+              <span id="log-label" data-i18n="logLabel">ROM ローダーイベント（RAM 専用コマンドのみ使用 · Flash/eFuse 書込なし）</span>
               <button type="button" id="copy-log-btn" class="btn btn--secondary" data-i18n="copyLogBtn">ログをコピー</button>
             </div>
             <pre class="log-box" role="region" aria-labelledby="log-label" tabindex="0"><code id="log-output"></code></pre>
@@ -181,7 +209,7 @@
 
     <footer>
       <p data-i18n="footer">
-        C6L-GroveUART-Bridge · ESP32-C6 純粋 SRAM ローダー · 外部依存ゼロ · Flash・eFuse への書き込みは一切行いません。
+        M5Stack RAM UART Bridge · ESP32-C6 / ESP32-S3 純粋 RAM ローダー · 外部依存ゼロ · Flash・eFuse への書き込みは一切行いません。
       </p>
     </footer>
   </div>
