@@ -76,7 +76,10 @@ def test_reset_lockout(port: str, baud: int) -> None:
 def _read_usb_get_line_coding() -> tuple[int, int, int, int] | None:
     if usb is None:
         return None
-    dev = usb.core.find(idVendor=0x303A, idProduct=0x1001)
+    dev = (
+        usb.core.find(idVendor=0x303A, idProduct=0x4001)
+        or usb.core.find(idVendor=0x303A, idProduct=0x1001)
+    )
     if dev is None:
         return None
     dev._ctx.managed_open()

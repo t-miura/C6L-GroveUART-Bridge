@@ -1,4 +1,5 @@
-# Standard flashable build (2nd-stage bootloader + 16MB flash)
+# Unit C6L (ESP32-C6) standard flashable build (2nd-stage bootloader + 16MB flash)
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y
 CONFIG_APP_BUILD_TYPE_APP_2NDBOOT=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y

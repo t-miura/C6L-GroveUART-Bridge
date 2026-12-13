@@ -1,8 +1,7 @@
-# Shared ESP-IDF configuration for C6L-GroveUART-Bridge (ESP32-C6)
+# Shared ESP-IDF configuration for M5Stack RAM UART Bridge (ESP32-C6 & ESP32-S3)
 
-# Keep USB-Serial-JTAG PHY/clock alive across startup, while completely
-# silencing primary & secondary consoles so no log/banner bytes ever touch USB.
-CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y
+# Completely silence primary & secondary consoles so no log/banner bytes
+# ever pollute the transparent USB-UART data stream.
 CONFIG_ESP_CONSOLE_NONE=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y

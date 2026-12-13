@@ -1,15 +1,16 @@
+#include "bridge_ui.h"
 #include "oled_ui.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "board_c6l.h"
+#include "board.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "oled_ssd1306.h"
 #include "uart_bridge.h"
-#include "usb_cdc_jtag.h"
+#include "usb_cdc.h"
 
 #define UI_LOOP_ON_IDLE_MS      80
 #define UI_LOOP_ON_BUSY_MS      100
@@ -20,6 +21,7 @@
 #define UI_BTN_BUSY_POLL_US     400000LL /* Max I2C poll deferral under nonstop load */
 #define UI_TOGGLE_MAX_DEFER_US  600000LL /* Max OLED power-toggle deferral under nonstop load */
 #define UI_ACTIVITY_PULSE_US    160000LL /* 160 ms visible blink per TX/RX burst */
+#define UI_ERROR_HOLD_US        5000000LL /* Clear transient UART error indicator after 5 s */
 #define UI_TASK_PRIO            1        /* Strictly lowest app priority (bridge is 15/16) */
 #define UI_TASK_STACK           3072
 
@@ -89,7 +91,8 @@ static void render_frame(const bridge_stats_t *st)
      *  - solid black dot inside white bar = host actively polling port
      *  - hollow square = USB connected, port idle
      *  - '!' = UART error observed */
-    if (st->uart_errors > 0U && ((now / 500000LL) & 1LL)) {
+    bool err_recent = (st->uart_err_last_us > 0) && ((now - st->uart_err_last_us) < UI_ERROR_HOLD_US);
+    if (err_recent && ((now / 500000LL) & 1LL)) {
         oled_draw_char_5x7(57, 1, '!', false, false);
     } else if (st->usb_host_polling) {
         oled_fill_rect(57, 2, 5, 5, false);
@@ -168,7 +171,7 @@ static void oled_ui_task(void *arg)
          * traffic is nonstop); PI4IO hardware latches IRQ_STA so quick taps aren't lost. */
         if (quiet || (now - last_btn_poll_us) >= UI_BTN_BUSY_POLL_US) {
             last_btn_poll_us = now;
-            if (board_c6l_poll_user_button()) {
+            if (board_poll_user_button()) {
                 desired_on = !desired_on;
                 if (desired_on != screen_on) {
                     if (!toggle_pending) {
@@ -225,4 +228,9 @@ esp_err_t oled_ui_start(void)
     }
 
     return ESP_OK;
+}
+
+esp_err_t bridge_ui_start(void)
+{
+    return oled_ui_start();
 }

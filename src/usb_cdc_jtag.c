@@ -1,4 +1,4 @@
-#include "usb_cdc_jtag.h"
+#include "usb_cdc.h"
 
 #include <stdatomic.h>
 #include <string.h>

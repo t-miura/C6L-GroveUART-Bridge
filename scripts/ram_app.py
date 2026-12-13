@@ -1,39 +1,65 @@
-"""pioarduino post-script for pure-RAM ESP32-C6 execution via esptool load-ram.
+"""pioarduino post-script for pure-RAM ESP32-C6 / ESP32-S3 execution via esptool load-ram.
 
 Responsibilities:
 1. Override ELF2BINFLAGS to match ESP-IDF's CONFIG_APP_BUILD_TYPE_RAM image
    generation (no --elf-sha256-offset or flash MMU/mode options).
 2. Clear FLASH_EXTRA_IMAGES and remove any combined factory image so no
-   flash-offset artifact is produced for the RAM-only environment.
-3. Verify every segment in firmware.bin maps strictly to internal ESP32-C6
-   SRAM (0x40800000..0x4087FFFF) or LP RAM (0x50000000..0x50003FFF), failing
-   the build if any flash-mapped segment sneaks in.
-4. Override UPLOADCMD to execute `esptool --chip esp32c6 --no-stub load-ram`
+   flash-offset artifact is produced for RAM-only environments.
+3. Verify every segment in firmware.bin maps strictly to target internal
+   volatile RAM, failing the build if any flash-mapped or PSRAM segment sneaks in.
+4. Override UPLOADCMD to execute `esptool --chip <mcu> --no-stub load-ram`
    (never `write-flash`) and block `erase` on this environment.
 """
 
-import os
 import struct
 from pathlib import Path
 
 Import("env")
 
-# ESP32-C6 internal volatile RAM ranges
-ESP32C6_SRAM_START = 0x40800000
-ESP32C6_SRAM_END = 0x40880000
-ESP32C6_LPRAM_START = 0x50000000
-ESP32C6_LPRAM_END = 0x50004000
+MCU = env.BoardConfig().get("build.mcu", "esp32c6").lower()
+PIOENV = env.get("PIOENV", "ram")
+
+# Internal volatile RAM address ranges per supported SoC
+CHIP_PROFILES = {
+    "esp32c6": {
+        "name": "ESP32-C6",
+        "chip_id": 13,
+        "ram_ranges": (
+            (0x40800000, 0x40880000),  # Internal SRAM
+            (0x50000000, 0x50004000),  # LP RAM
+        ),
+        "entry_ranges": (
+            (0x40800000, 0x40880000),
+            (0x50000000, 0x50004000),
+        ),
+    },
+    "esp32s3": {
+        "name": "ESP32-S3",
+        "chip_id": 9,
+        "ram_ranges": (
+            (0x3FC88000, 0x3FD00000),  # Internal DRAM
+            (0x40378000, 0x403E0000),  # Internal D/IRAM (above 32 KB SRAM0 ICache bank)
+            (0x50000000, 0x50002000),  # RTC Slow RAM
+            (0x600FE000, 0x60100000),  # RTC Fast RAM
+        ),
+        "entry_ranges": (
+            (0x40378000, 0x403E0000),  # Internal D/IRAM
+            (0x600FE000, 0x60100000),  # RTC Fast RAM
+        ),
+    },
+}
+
+if MCU not in CHIP_PROFILES:
+    raise RuntimeError(f"[ram_app] Unsupported MCU '{MCU}' for pure-RAM verification")
+
+PROFILE = CHIP_PROFILES[MCU]
 
 
-def _is_valid_ram_range(addr: int, length: int) -> bool:
+def _in_ranges(addr: int, length: int, ranges: tuple) -> bool:
     if length == 0:
         return True
     end = addr + length
-    if ESP32C6_SRAM_START <= addr and end <= ESP32C6_SRAM_END:
-        return True
-    if ESP32C6_LPRAM_START <= addr and end <= ESP32C6_LPRAM_END:
-        return True
-    return False
+    return any(start <= addr and end <= stop for start, stop in ranges)
 
 
 def verify_ram_only_image(source, target, env):
@@ -48,17 +74,22 @@ def verify_ram_only_image(source, target, env):
     magic, seg_count, _spi_mode, _spi_speed_size, entry_addr = struct.unpack_from(
         "<BBBBI", data, 0
     )
+    chip_id = struct.unpack_from("<H", data, 12)[0]
     if magic != 0xE9:
         raise RuntimeError(f"Invalid ESP image magic 0x{magic:02x} (expected 0xE9)")
-    if not _is_valid_ram_range(entry_addr, 4):
+    if chip_id != PROFILE["chip_id"]:
         raise RuntimeError(
-            f"Entrypoint 0x{entry_addr:08x} is outside ESP32-C6 internal RAM!"
+            f"Unexpected chip_id={chip_id} (expected {PROFILE['chip_id']} for {PROFILE['name']})"
+        )
+    if not _in_ranges(entry_addr, 4, PROFILE["entry_ranges"]):
+        raise RuntimeError(
+            f"Entrypoint 0x{entry_addr:08x} is outside {PROFILE['name']} executable internal RAM!"
         )
 
     offset = 24  # 8-byte common header + 16-byte extended header
     total_ram_bytes = 0
     print(
-        f"[ram_app] Verified ESP32-C6 RAM image: {bin_path.name} "
+        f"[ram_app] Verified {PROFILE['name']} RAM image: {bin_path.name} "
         f"({len(data)} bytes, entry=0x{entry_addr:08x}, segments={seg_count})"
     )
     for idx in range(seg_count):
@@ -68,17 +99,20 @@ def verify_ram_only_image(source, target, env):
         offset += 8 + seg_len
         if offset > len(data):
             raise RuntimeError(f"Truncated segment {idx} payload in {bin_path}")
-        if not _is_valid_ram_range(load_addr, seg_len):
+        if not _in_ranges(load_addr, seg_len, PROFILE["ram_ranges"]):
             raise RuntimeError(
                 f"REFUSING NON-RAM SEGMENT {idx}: load_addr=0x{load_addr:08x}, "
-                f"len={seg_len} is outside ESP32-C6 internal RAM!"
+                f"len={seg_len} is outside {PROFILE['name']} internal RAM!"
             )
         total_ram_bytes += seg_len
         print(
             f"[ram_app]   seg[{idx}]: 0x{load_addr:08x}..0x{load_addr + seg_len:08x} "
             f"({seg_len} bytes)"
         )
-    print(f"[ram_app] Total loaded RAM payload: {total_ram_bytes} bytes (100% SRAM/LPRAM)")
+    print(
+        f"[ram_app] Total loaded RAM payload: {total_ram_bytes} bytes "
+        f"(100% {PROFILE['name']} internal RAM)"
+    )
 
     # Clean up any factory.bin generated by pioarduino's post-action so nobody
     # accidentally flashes a RAM-linked image to offset 0.
@@ -89,7 +123,7 @@ def verify_ram_only_image(source, target, env):
 
 
 # 1. Strip flash-only elf2image flags (no --elf-sha256-offset, no MMU/flash flags)
-env.Replace(ELF2BINFLAGS=["--chip", "esp32c6", "elf2image"])
+env.Replace(ELF2BINFLAGS=["--chip", MCU, "elf2image"])
 
 # 2. Do not attach flash bootloader / partition table extra images, and detach
 # pioarduino's unconditional 2nd-stage bootloader.bin SCons dependency from
@@ -112,7 +146,7 @@ env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", verify_ram_only_image)
 env.Replace(
     UPLOADERFLAGS=[
         "--chip",
-        "esp32c6",
+        MCU,
         "--port",
         '"$UPLOAD_PORT"',
         "--before",
@@ -121,5 +155,5 @@ env.Replace(
         "load-ram",
     ],
     UPLOADCMD='$UPLOADER $UPLOADERFLAGS "$SOURCE"',
-    ERASECMD='python3 -c "import sys; sys.exit(\'Refusing to erase flash in RAM-only env c6l_ram\')"',
+    ERASECMD=f'python3 -c "import sys; sys.exit(\'Refusing to erase flash in RAM-only env {PIOENV}\')"',
 )

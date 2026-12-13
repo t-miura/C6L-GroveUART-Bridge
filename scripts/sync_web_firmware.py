@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy and validate the pure-RAM c6l_ram binary into docs/firmware/ with manifest.json."""
+"""Copy and validate pure-RAM firmware binaries into docs/firmware/ with manifest.json."""
 
 import hashlib
 import json
@@ -10,35 +10,68 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_BIN = ROOT / ".pio" / "build" / "c6l_ram" / "firmware.bin"
 OUT_DIR = ROOT / "docs" / "firmware"
-OUT_BIN = OUT_DIR / "c6l-grove-uart-bridge-ram.bin"
 OUT_MANIFEST = OUT_DIR / "manifest.json"
+VERSION = "0.2.0"
 
-ESP32C6_SRAM_START = 0x40800000
-ESP32C6_SRAM_END = 0x40880000
-ESP32C6_LPRAM_START = 0x50000000
-ESP32C6_LPRAM_END = 0x50004000
+TARGETS = (
+    {
+        "id": "c6l",
+        "pio_env": "c6l_ram",
+        "name": "Unit C6L — Grove UART Bridge (RAM)",
+        "out_bin": "c6l-grove-uart-bridge-ram.bin",
+        "chip": "ESP32-C6",
+        "chip_id": 13,
+        "ram_ranges": (
+            (0x40800000, 0x40880000),
+            (0x50000000, 0x50004000),
+        ),
+        "entry_ranges": (
+            (0x40800000, 0x40880000),
+            (0x50000000, 0x50004000),
+        ),
+    },
+    {
+        "id": "cardputer_adv",
+        "pio_env": "cardputer_adv_ram",
+        "name": "Cardputer ADV + Cap LoRa-1262 — GNSS UART Bridge (RAM)",
+        "out_bin": "cardputer-adv-gnss-uart-bridge-ram.bin",
+        "chip": "ESP32-S3",
+        "chip_id": 9,
+        "ram_ranges": (
+            (0x3FC88000, 0x3FD00000),
+            (0x40378000, 0x403E0000),
+            (0x50000000, 0x50002000),
+            (0x600FE000, 0x60100000),
+        ),
+        "entry_ranges": (
+            (0x40378000, 0x403E0000),
+            (0x600FE000, 0x60100000),
+        ),
+    },
+)
 
 
-def is_valid_ram(addr: int, length: int) -> bool:
+def in_ranges(addr: int, length: int, ranges: tuple) -> bool:
+    if length == 0:
+        return True
     end = addr + length
-    return (ESP32C6_SRAM_START <= addr and end <= ESP32C6_SRAM_END) or (
-        ESP32C6_LPRAM_START <= addr and end <= ESP32C6_LPRAM_END
-    )
+    return any(start <= addr and end <= stop for start, stop in ranges)
 
 
-def inspect_image(data: bytes) -> dict:
+def inspect_image(data: bytes, target: dict) -> dict:
     if len(data) < 24:
         raise ValueError("Image too small")
     magic, seg_count, _spi_mode, _spi_speed, entry = struct.unpack_from("<BBBBI", data, 0)
     chip_id = struct.unpack_from("<H", data, 12)[0]
     if magic != 0xE9:
         raise ValueError(f"Bad ESP image magic 0x{magic:02x}")
-    if chip_id != 13:
-        raise ValueError(f"Expected ESP32-C6 chip_id=13, got {chip_id}")
-    if not is_valid_ram(entry, 4):
-        raise ValueError(f"Entrypoint 0x{entry:08x} outside ESP32-C6 RAM")
+    if chip_id != target["chip_id"]:
+        raise ValueError(
+            f"Expected {target['chip']} chip_id={target['chip_id']}, got {chip_id}"
+        )
+    if not in_ranges(entry, 4, target["entry_ranges"]):
+        raise ValueError(f"Entrypoint 0x{entry:08x} outside {target['chip']} executable RAM")
 
     offset = 24
     segments = []
@@ -47,14 +80,14 @@ def inspect_image(data: bytes) -> dict:
         offset += 8 + seg_len
         if offset > len(data):
             raise ValueError(f"Truncated segment {idx}")
-        if not is_valid_ram(load_addr, seg_len):
+        if not in_ranges(load_addr, seg_len, target["ram_ranges"]):
             raise ValueError(
                 f"Refusing non-RAM segment {idx}: 0x{load_addr:08x} ({seg_len} bytes)"
             )
         segments.append({"addr": f"0x{load_addr:08x}", "size": seg_len})
 
     return {
-        "chip": "ESP32-C6",
+        "chip": target["chip"],
         "chip_id": chip_id,
         "entrypoint": f"0x{entry:08x}",
         "size": len(data),
@@ -75,25 +108,44 @@ def git_short_rev() -> str:
 
 
 def main() -> int:
-    if not SRC_BIN.is_file():
-        print(f"ERROR: {SRC_BIN} not found. Run `pio run -e c6l_ram` first.", file=sys.stderr)
-        return 1
-
-    data = SRC_BIN.read_bytes()
-    info = inspect_image(data)
-
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(SRC_BIN, OUT_BIN)
+    devices = {}
+    rev = git_short_rev()
+
+    for target in TARGETS:
+        src_bin = ROOT / ".pio" / "build" / target["pio_env"] / "firmware.bin"
+        if not src_bin.is_file():
+            print(
+                f"ERROR: {src_bin} not found. Run `pio run -e {target['pio_env']}` first.",
+                file=sys.stderr,
+            )
+            return 1
+
+        data = src_bin.read_bytes()
+        info = inspect_image(data, target)
+        out_bin = OUT_DIR / target["out_bin"]
+        shutil.copy2(src_bin, out_bin)
+
+        devices[target["id"]] = {
+            "id": target["id"],
+            "name": target["name"],
+            "version": VERSION,
+            "git_rev": rev,
+            "file": f"firmware/{out_bin.name}",
+            **info,
+        }
+        print(
+            f"Synced {out_bin.relative_to(ROOT)} "
+            f"({info['chip']}, {info['size']} bytes, sha256={info['sha256'][:12]}...)"
+        )
 
     manifest = {
-        "name": "C6L-GroveUART-Bridge (RAM)",
-        "version": "0.1.0",
-        "git_rev": git_short_rev(),
-        "file": f"firmware/{OUT_BIN.name}",
-        **info,
+        "version": VERSION,
+        "git_rev": rev,
+        "devices": devices,
     }
     OUT_MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Synced {OUT_BIN.relative_to(ROOT)} ({info['size']} bytes, sha256={info['sha256'][:12]}...)")
+    print(f"Wrote {OUT_MANIFEST.relative_to(ROOT)}")
     return 0
 
 

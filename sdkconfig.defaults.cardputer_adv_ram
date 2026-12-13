@@ -1,0 +1,14 @@
+# Cardputer ADV (ESP32-S3) RAM-only execution (loaded via `esptool --chip esp32s3 --no-stub load-ram`)
+# Pure RAM mode excludes SPI flash, MMU, cache, and partition drivers entirely.
+CONFIG_APP_BUILD_TYPE_RAM=y
+CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y
+
+# Single-core mode saves ~20 KB SRAM and eliminates cross-core spinlock overhead
+CONFIG_FREERTOS_UNICORE=y
+
+# Keep IRAM start at 0x40378000 (above the 32 KB SRAM0 ICache bank) so ROM
+# `load-ram` writes 100% of executable code into directly accessible D/IRAM.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+
+# Ensure ESP-IDF doesn't install its own USJ or USB CDC console drivers
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=n

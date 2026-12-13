@@ -2,7 +2,7 @@
 
 #include <stdatomic.h>
 #include <string.h>
-#include "board_c6l.h"
+#include "board.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_timer.h"
@@ -26,10 +26,10 @@
 static portMUX_TYPE s_stats_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static usb_line_coding_t s_active_lc = {
-    .baud_rate = C6L_DEFAULT_BAUD_RATE,
-    .stop_bits = C6L_DEFAULT_STOP_BITS,
-    .parity = C6L_DEFAULT_PARITY,
-    .data_bits = C6L_DEFAULT_DATA_BITS,
+    .baud_rate = BRIDGE_DEFAULT_BAUD_RATE,
+    .stop_bits = BRIDGE_DEFAULT_STOP_BITS,
+    .parity = BRIDGE_DEFAULT_PARITY,
+    .data_bits = BRIDGE_DEFAULT_DATA_BITS,
 };
 
 static atomic_uint_fast32_t s_tx_bytes = 0;
@@ -37,6 +37,7 @@ static atomic_uint_fast32_t s_rx_bytes = 0;
 static atomic_int_fast64_t s_tx_last_us = 0;
 static atomic_int_fast64_t s_rx_last_us = 0;
 static atomic_uint_fast32_t s_uart_errors = 0;
+static atomic_int_fast64_t s_uart_err_last_us = 0;
 
 static QueueHandle_t s_uart_queue = NULL;
 static TaskHandle_t s_tx_task_handle = NULL;
@@ -109,16 +110,17 @@ static void apply_uart_line_coding(const usb_line_coding_t *req)
     if (changed) {
         /* Wait for any already-queued bytes (e.g. a GNSS baud-change command)
          * to finish shifting out cleanly at the old baud rate before switching. */
-        (void)uart_wait_tx_done(C6L_GROVE_UART_NUM, pdMS_TO_TICKS(150));
+        (void)uart_wait_tx_done(BRIDGE_UART_NUM, pdMS_TO_TICKS(150));
 
-        (void)uart_set_baudrate(C6L_GROVE_UART_NUM, next.baud_rate);
-        (void)uart_set_word_length(C6L_GROVE_UART_NUM, to_uart_word_length(next.data_bits));
-        (void)uart_set_parity(C6L_GROVE_UART_NUM, to_uart_parity(next.parity));
-        (void)uart_set_stop_bits(C6L_GROVE_UART_NUM, to_uart_stop_bits(next.stop_bits));
+        (void)uart_set_baudrate(BRIDGE_UART_NUM, next.baud_rate);
+        (void)uart_set_word_length(BRIDGE_UART_NUM, to_uart_word_length(next.data_bits));
+        (void)uart_set_parity(BRIDGE_UART_NUM, to_uart_parity(next.parity));
+        (void)uart_set_stop_bits(BRIDGE_UART_NUM, to_uart_stop_bits(next.stop_bits));
 
-        /* Flush stale RX bytes received at the old baud rate only when baud changed */
+        /* Flush stale RX bytes received at the old baud rate and clear transient error banner */
         if (next.baud_rate != s_active_lc.baud_rate) {
-            (void)uart_flush_input(C6L_GROVE_UART_NUM);
+            (void)uart_flush_input(BRIDGE_UART_NUM);
+            atomic_store_explicit(&s_uart_err_last_us, 0, memory_order_relaxed);
         }
 
         portENTER_CRITICAL(&s_stats_lock);
@@ -137,7 +139,7 @@ static void drain_usb_to_uart(uint8_t *buf, size_t buf_size)
         if (n == 0U) {
             break;
         }
-        int sent = uart_write_bytes(C6L_GROVE_UART_NUM, buf, n);
+        int sent = uart_write_bytes(BRIDGE_UART_NUM, buf, n);
         if (sent > 0) {
             atomic_fetch_add_explicit(&s_tx_bytes, (uint32_t)sent, memory_order_relaxed);
             atomic_store_explicit(&s_tx_last_us, esp_timer_get_time(), memory_order_relaxed);
@@ -192,7 +194,7 @@ static void bridge_uart_to_usb_task(void *arg)
                     size_t remaining = evt.size;
                     while (remaining > 0U) {
                         size_t to_read = remaining > sizeof(rx_buf) ? sizeof(rx_buf) : remaining;
-                        int got = uart_read_bytes(C6L_GROVE_UART_NUM, rx_buf, to_read, 0);
+                        int got = uart_read_bytes(BRIDGE_UART_NUM, rx_buf, to_read, 0);
                         if (got <= 0) {
                             break;
                         }
@@ -206,12 +208,14 @@ static void bridge_uart_to_usb_task(void *arg)
                 case UART_FIFO_OVF:
                 case UART_BUFFER_FULL:
                     atomic_fetch_add_explicit(&s_uart_errors, 1U, memory_order_relaxed);
-                    (void)uart_flush_input(C6L_GROVE_UART_NUM);
+                    atomic_store_explicit(&s_uart_err_last_us, esp_timer_get_time(), memory_order_relaxed);
+                    (void)uart_flush_input(BRIDGE_UART_NUM);
                     xQueueReset(s_uart_queue);
                     break;
                 case UART_PARITY_ERR:
                 case UART_FRAME_ERR:
                     atomic_fetch_add_explicit(&s_uart_errors, 1U, memory_order_relaxed);
+                    atomic_store_explicit(&s_uart_err_last_us, esp_timer_get_time(), memory_order_relaxed);
                     break;
                 default:
                     break;
@@ -220,10 +224,10 @@ static void bridge_uart_to_usb_task(void *arg)
 
         /* Opportunistic drain in case bytes arrived without a queued event */
         size_t avail = 0;
-        if (uart_get_buffered_data_len(C6L_GROVE_UART_NUM, &avail) == ESP_OK && avail > 0U) {
+        if (uart_get_buffered_data_len(BRIDGE_UART_NUM, &avail) == ESP_OK && avail > 0U) {
             while (avail > 0U) {
                 size_t to_read = avail > sizeof(rx_buf) ? sizeof(rx_buf) : avail;
-                int got = uart_read_bytes(C6L_GROVE_UART_NUM, rx_buf, to_read, 0);
+                int got = uart_read_bytes(BRIDGE_UART_NUM, rx_buf, to_read, 0);
                 if (got <= 0) {
                     break;
                 }
@@ -249,7 +253,7 @@ esp_err_t uart_bridge_start(void)
         .source_clk = UART_SCLK_XTAL,
     };
 
-    esp_err_t err = uart_driver_install(C6L_GROVE_UART_NUM,
+    esp_err_t err = uart_driver_install(BRIDGE_UART_NUM,
                                         UART_RX_DRIVER_BUF_SIZE,
                                         UART_TX_DRIVER_BUF_SIZE,
                                         UART_EVENT_QUEUE_DEPTH,
@@ -259,26 +263,26 @@ esp_err_t uart_bridge_start(void)
         return err;
     }
 
-    err = uart_param_config(C6L_GROVE_UART_NUM, &cfg);
+    err = uart_param_config(BRIDGE_UART_NUM, &cfg);
     if (err != ESP_OK) {
         return err;
     }
 
-    err = uart_set_pin(C6L_GROVE_UART_NUM,
-                       C6L_GROVE_TX_PIN,
-                       C6L_GROVE_RX_PIN,
+    err = uart_set_pin(BRIDGE_UART_NUM,
+                       BRIDGE_UART_TX_PIN,
+                       BRIDGE_UART_RX_PIN,
                        UART_PIN_NO_CHANGE,
                        UART_PIN_NO_CHANGE);
     if (err != ESP_OK) {
         return err;
     }
 
-    /* Pull RX (GPIO 4) high so an unconnected Grove port idles cleanly HIGH */
-    (void)gpio_set_pull_mode(C6L_GROVE_RX_PIN, GPIO_PULLUP_ONLY);
+    /* Pull RX high so an unconnected UART line idles cleanly HIGH */
+    (void)gpio_set_pull_mode(BRIDGE_UART_RX_PIN, GPIO_PULLUP_ONLY);
 
     /* Low latency forwarding for single-byte ACK/NAK firmware update handshakes */
-    (void)uart_set_rx_full_threshold(C6L_GROVE_UART_NUM, 32);
-    (void)uart_set_rx_timeout(C6L_GROVE_UART_NUM, 2);
+    (void)uart_set_rx_full_threshold(BRIDGE_UART_NUM, 32);
+    (void)uart_set_rx_timeout(BRIDGE_UART_NUM, 2);
 
     /* Create TX coordinator task first so its handle can receive ISR notifications */
     if (xTaskCreate(bridge_usb_to_uart_task,
@@ -323,6 +327,7 @@ void uart_bridge_get_stats(bridge_stats_t *out)
     out->tx_last_us = atomic_load_explicit(&s_tx_last_us, memory_order_relaxed);
     out->rx_last_us = atomic_load_explicit(&s_rx_last_us, memory_order_relaxed);
     out->uart_errors = (uint32_t)atomic_load_explicit(&s_uart_errors, memory_order_relaxed);
+    out->uart_err_last_us = atomic_load_explicit(&s_uart_err_last_us, memory_order_relaxed);
     out->usb_tx_drops = usb_cdc_get_tx_drops();
     out->line_coding_count = usb_cdc_get_line_coding_events();
     out->usb_bus_connected = usb_cdc_is_bus_connected();

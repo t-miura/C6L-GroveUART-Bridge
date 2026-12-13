@@ -1,4 +1,4 @@
-#include "board_c6l.h"
+#include "board.h"
 
 #include <stdbool.h>
 #include "driver/gpio.h"
@@ -186,4 +186,14 @@ esp_err_t board_c6l_init(void)
     pi4io_init_and_isolate_radio();
 
     return ESP_OK;
+}
+
+bool board_poll_user_button(void)
+{
+    return board_c6l_poll_user_button();
+}
+
+esp_err_t board_init(void)
+{
+    return board_c6l_init();
 }

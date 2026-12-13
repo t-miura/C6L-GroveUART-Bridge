@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16.0)
-set(PROJECT_VER "0.1.0")
+set(PROJECT_VER "0.2.0")
 set(COMPONENTS src __pio_env)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(c6l_grove_uart_bridge)
