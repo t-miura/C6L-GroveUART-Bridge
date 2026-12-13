@@ -7,7 +7,7 @@
   <meta name="description" content="M5Stack Unit C6L (ESP32-C6) および Cardputer ADV + Cap LoRa-1262 (ESP32-S3) を Flash・eFuse 無改変で RAM 起動の USB-UART ブリッジに変える WebSerial ローダー。AT6668 GNSS 更新 (GnssToolKit3) に最適。">
   <title>M5Stack RAM UART Bridge — Web ローダー</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230969da'/%3E%3Crect x='4' y='5' width='24' height='15' rx='2' fill='%230b111a'/%3E%3Ctext x='16' y='15.5' font-family='monospace' font-size='7.5' font-weight='bold' fill='%23e0f2fe' text-anchor='middle'%3ERAM%3C/text%3E%3Cpath d='M8 24.5h16M12 21.5v6M20 21.5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=0.2.1">
 </head>
 <body>
   <div class="page">
@@ -37,9 +37,11 @@
       <!-- Step 1: Device selector (native radio choice cards per Modern Web Guidance) -->
       <section class="card" aria-labelledby="device-heading">
         <fieldset class="device-fieldset">
-          <legend id="device-heading" class="step-heading">
-            <span class="step-num" aria-hidden="true">1</span>
-            <span data-i18n="step1Heading">使用するデバイスを選択</span>
+          <legend id="device-heading" class="step-legend">
+            <span class="step-heading">
+              <span class="step-num" aria-hidden="true">1</span>
+              <span data-i18n="step1Heading">使用するデバイスを選択</span>
+            </span>
           </legend>
 
           <div class="device-grid">
@@ -47,14 +49,14 @@
               <input type="radio" name="device" id="dev-c6l" value="c6l" checked>
               <span class="device-card__body">
                 <span class="device-card__top">
-                  <span class="device-card__title">M5Stack Unit C6L</span>
+                  <span class="device-card__title">Unit C6L</span>
                   <span class="chip-tag">ESP32-C6</span>
                 </span>
                 <span class="device-card__desc" data-i18n="c6lCardDesc">
-                  Grove ポート（G4 / G5）接続の Unit GPS v1.1 等をブリッジ
+                  Grove ポート（G4 / G5）の外部 GNSS 等
                 </span>
                 <span class="device-card__meta" data-i18n="c6lCardMeta">
-                  0.66&quot; OLED 表示 · 同一 COM ポート継続
+                  0.66&quot; OLED · 同一 COM ポート
                 </span>
               </span>
             </label>
@@ -63,14 +65,14 @@
               <input type="radio" name="device" id="dev-cardputer-adv" value="cardputer_adv">
               <span class="device-card__body">
                 <span class="device-card__top">
-                  <span class="device-card__title">Cardputer ADV + Cap LoRa-1262</span>
+                  <span class="device-card__title">Cardputer ADV</span>
                   <span class="chip-tag">ESP32-S3</span>
                 </span>
                 <span class="device-card__desc" data-i18n="cpadvCardDesc">
-                  背面 14 ピン拡張の Cap LoRa-1262 内蔵 GNSS（G13 / G15）をブリッジ
+                  Cap LoRa-1262 内蔵 GNSS（G13 / G15）
                 </span>
                 <span class="device-card__meta" data-i18n="cpadvCardMeta">
-                  1.14&quot; カラー LCD 表示 · 専用 USB CDC ポートへ切替
+                  1.14&quot; カラー LCD · 新規 COM ポート
                 </span>
               </span>
             </label>
@@ -214,6 +216,6 @@
     </footer>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=0.2.1"></script>
 </body>
 </html>

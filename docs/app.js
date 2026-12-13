@@ -3,7 +3,7 @@ import {
   hex32,
   loadEspRamImage,
   parseAndValidateRamImage,
-} from "./esp_ram_loader.js";
+} from "./esp_ram_loader.js?v=0.2.1";
 import {
   DEVICE_SPECS,
   applyStaticTranslations,
@@ -12,7 +12,7 @@ import {
   getBundle,
   saveDevice,
   saveLang,
-} from "./i18n.js";
+} from "./i18n.js?v=0.2.1";
 
 const els = {
   compatAlert: document.getElementById("compat-alert"),
