@@ -4,24 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="M5Stack Unit C6L (ESP32-C6) および Cardputer ADV + Cap LoRa-1262 (ESP32-S3) を Flash・eFuse 無改変で RAM 起動の USB-UART ブリッジに変える WebSerial ローダー。AT6668 GNSS 更新 (GnssToolKit3) に最適。">
-  <title>M5Stack RAM UART Bridge — Web ローダー</title>
+  <meta name="description" content="M5Stack Unit C6L・Cardputer ADV、LILYGO T-LoRa Pager・T-Deck Plus を Flash・eFuse 無改変で RAM 起動の USB-UART ブリッジに変える WebSerial ローダー。GNSS 直接照会（L1S 判別・u-center 2・GnssToolKit3）に最適。">
+  <title>ESP32 Flashless UART Bridge — Web ローダー</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230969da'/%3E%3Crect x='4' y='5' width='24' height='15' rx='2' fill='%230b111a'/%3E%3Ctext x='16' y='15.5' font-family='monospace' font-size='7.5' font-weight='bold' fill='%23e0f2fe' text-anchor='middle'%3ERAM%3C/text%3E%3Cpath d='M8 24.5h16M12 21.5v6M20 21.5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=0.2.1">
+  <link rel="stylesheet" href="styles.css?v=0.3.0">
 </head>
 <body>
   <div class="page">
     <header>
       <div class="header-top">
-        <p class="eyebrow" data-i18n="eyebrow">M5Stack RAM UART Bridge · Unit C6L / Cardputer ADV</p>
+        <p class="eyebrow" data-i18n="eyebrow">ESP32 Flashless UART Bridge · ESP32-C6 / ESP32-S3</p>
         <div class="lang-switch" role="group" aria-label="言語切り替え / Language">
           <button type="button" class="lang-switch__btn" data-lang="ja" aria-pressed="true" lang="ja">日本語</button>
           <button type="button" class="lang-switch__btn" data-lang="en" aria-pressed="false" lang="en">English</button>
         </div>
       </div>
-      <h1 data-i18n="h1">M5Stack RAM UART ブリッジ</h1>
+      <h1 data-i18n="h1">ESP32 Flashless UART Bridge</h1>
       <p class="subtitle" data-i18n="subtitle">
-        M5Stack Unit C6L や Cardputer ADV（Cap LoRa-1262）の Flash・eFuse を一切書き換えず、一時的にマルチボーレート対応の USB-UART 変換器として RAM 起動します。Chrome / Edge だけで AT6668 GNSS モジュールの更新（GnssToolKit3）やシリアル設定が行えます。
+        対応する ESP32-C6 / ESP32-S3 デバイス（M5Stack / LILYGO）の Flash・eFuse を一切書き換えず、一時的にマルチボーレート対応の USB-UART ブリッジとして RAM 起動します。Chrome / Edge だけで内蔵・外部 GNSS モジュールの直接確認（LoRa-Device-GNSS-Inspector、u-center 2 等）や AT6668 の更新（GnssToolKit3）が行えます。
       </p>
       <ul class="badges">
         <li data-i18n="badgeSram">100% RAM 動作</li>
@@ -49,14 +49,14 @@
               <input type="radio" name="device" id="dev-c6l" value="c6l" checked>
               <span class="device-card__body">
                 <span class="device-card__top">
-                  <span class="device-card__title">Unit C6L</span>
+                  <span class="device-card__title">M5Stack Unit C6L</span>
                   <span class="chip-tag">ESP32-C6</span>
                 </span>
                 <span class="device-card__desc" data-i18n="c6lCardDesc">
                   Grove ポート（G4 / G5）の外部 GNSS 等
                 </span>
                 <span class="device-card__meta" data-i18n="c6lCardMeta">
-                  0.66&quot; OLED · 同一 COM ポート
+                  0.66&quot; OLED · 同一 COM ポート · 115200
                 </span>
               </span>
             </label>
@@ -65,14 +65,46 @@
               <input type="radio" name="device" id="dev-cardputer-adv" value="cardputer_adv">
               <span class="device-card__body">
                 <span class="device-card__top">
-                  <span class="device-card__title">Cardputer ADV</span>
+                  <span class="device-card__title">M5Stack Cardputer ADV</span>
                   <span class="chip-tag">ESP32-S3</span>
                 </span>
                 <span class="device-card__desc" data-i18n="cpadvCardDesc">
                   Cap LoRa-1262 内蔵 GNSS（G13 / G15）
                 </span>
                 <span class="device-card__meta" data-i18n="cpadvCardMeta">
-                  1.14&quot; カラー LCD · 新規 COM ポート
+                  1.14&quot; カラー LCD · 新規 COM ポート · 115200
+                </span>
+              </span>
+            </label>
+
+            <label class="device-card" for="dev-tlora-pager">
+              <input type="radio" name="device" id="dev-tlora-pager" value="tlora_pager">
+              <span class="device-card__body">
+                <span class="device-card__top">
+                  <span class="device-card__title">LILYGO T-LoRa Pager</span>
+                  <span class="chip-tag">ESP32-S3</span>
+                </span>
+                <span class="device-card__desc" data-i18n="pagerCardDesc">
+                  内蔵 GNSS（G12 / G4 · u-blox MIA-M10Q）
+                </span>
+                <span class="device-card__meta" data-i18n="pagerCardMeta">
+                  2.33&quot; カラー LCD · 新規 COM ポート · 38400
+                </span>
+              </span>
+            </label>
+
+            <label class="device-card" for="dev-t-deck-plus">
+              <input type="radio" name="device" id="dev-t-deck-plus" value="t_deck_plus">
+              <span class="device-card__body">
+                <span class="device-card__top">
+                  <span class="device-card__title">LILYGO T-Deck Plus</span>
+                  <span class="chip-tag">ESP32-S3</span>
+                </span>
+                <span class="device-card__desc" data-i18n="tdeckCardDesc">
+                  内蔵 GNSS（G43 / G44 · M10 / L76K）
+                </span>
+                <span class="device-card__meta" data-i18n="tdeckCardMeta">
+                  2.8&quot; カラー LCD · 新規 COM ポート · 38400
                 </span>
               </span>
             </label>
@@ -101,17 +133,17 @@
             <div class="oled-preview__row"><span>RX □</span><span>0</span></div>
           </div>
 
-          <!-- Cardputer ADV 240x135 color ST7789 LCD preview -->
-          <div class="lcd-preview" id="preview-cardputer-adv" aria-hidden="true" hidden>
+          <!-- Dynamic color SPI TFT LCD preview (Cardputer ADV / T-LoRa Pager / T-Deck Plus) -->
+          <div class="lcd-preview" id="preview-lcd" aria-hidden="true" hidden>
             <div class="lcd-preview__bar">
               <span>RAM 8N1</span>
               <span class="lcd-preview__pill">USB</span>
             </div>
-            <div class="lcd-preview__sub">CAP LORA-1262 G13/G15</div>
-            <div class="lcd-preview__baud">115200</div>
-            <div class="lcd-preview__row"><span>TX □ G13&gt;</span><span>0</span></div>
-            <div class="lcd-preview__row"><span>RX □ G15&lt;</span><span>0</span></div>
-            <div class="lcd-preview__foot">G0:LCD &nbsp; RST:EXIT</div>
+            <div class="lcd-preview__sub" id="preview-lcd-sub">CAP LORA-1262 G13/G15</div>
+            <div class="lcd-preview__baud" id="preview-lcd-baud">115200</div>
+            <div class="lcd-preview__row"><span id="preview-lcd-tx">TX □ G13&gt;</span><span>0</span></div>
+            <div class="lcd-preview__row"><span id="preview-lcd-rx">RX □ G15&lt;</span><span>0</span></div>
+            <div class="lcd-preview__foot" id="preview-lcd-foot">G0:LCD &nbsp; RST:EXIT</div>
           </div>
         </div>
 
@@ -183,7 +215,7 @@
         </details>
 
         <details>
-          <summary id="summary-guide">Windows + GnssToolKit3 (AT6668) クイックガイド</summary>
+          <summary id="summary-guide">クイックガイド</summary>
           <div class="details-body">
             <ol id="guide-steps"></ol>
           </div>
@@ -211,11 +243,11 @@
 
     <footer>
       <p data-i18n="footer">
-        M5Stack RAM UART Bridge · ESP32-C6 / ESP32-S3 純粋 RAM ローダー · 外部依存ゼロ · Flash・eFuse への書き込みは一切行いません。
+        ESP32 Flashless UART Bridge · ESP32-C6 / ESP32-S3 純粋 RAM ローダー · 外部依存ゼロ · Flash・eFuse への書き込みは一切行いません。
       </p>
     </footer>
   </div>
 
-  <script type="module" src="app.js?v=0.2.1"></script>
+  <script type="module" src="app.js?v=0.3.0"></script>
 </body>
 </html>

@@ -244,19 +244,23 @@ function buildSyntheticEspImage({ chipId, entrypoint, segAddr, segLen = 16 }) {
 }
 
 async function main() {
-  /* 1. Validate docs/firmware/manifest.json and both bundled RAM binaries */
+  /* 1. Validate docs/firmware/manifest.json and all 4 bundled RAM binaries */
   const manifestPath = path.join(ROOT, "docs", "firmware", "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  assert.ok(manifest.devices?.c6l, "manifest.devices.c6l must exist");
-  assert.ok(manifest.devices?.cardputer_adv, "manifest.devices.cardputer_adv must exist");
+  const expectedDevices = [
+    ["c6l", ESP32C6_CHIP_ID],
+    ["cardputer_adv", ESP32S3_CHIP_ID],
+    ["tlora_pager", ESP32S3_CHIP_ID],
+    ["t_deck_plus", ESP32S3_CHIP_ID],
+  ];
+  for (const [key] of expectedDevices) {
+    assert.ok(manifest.devices?.[key], `manifest.devices.${key} must exist`);
+  }
 
   const parsedByDevice = {};
   const bytesByDevice = {};
 
-  for (const [key, expectedChipId] of [
-    ["c6l", ESP32C6_CHIP_ID],
-    ["cardputer_adv", ESP32S3_CHIP_ID],
-  ]) {
+  for (const [key, expectedChipId] of expectedDevices) {
     const entry = manifest.devices[key];
     assert.equal(entry.chip_id, expectedChipId);
     const binPath = path.join(ROOT, "docs", entry.file);
@@ -285,10 +289,12 @@ async function main() {
     () => parseAndValidateRamImage(bytesByDevice.c6l, { expectedChipId: ESP32S3_CHIP_ID }),
     (err) => err.code === "IMAGE_CHIP_MISMATCH"
   );
-  await assert.rejects(
-    () => parseAndValidateRamImage(bytesByDevice.cardputer_adv, { expectedChipId: ESP32C6_CHIP_ID }),
-    (err) => err.code === "IMAGE_CHIP_MISMATCH"
-  );
+  for (const s3Key of ["cardputer_adv", "tlora_pager", "t_deck_plus"]) {
+    await assert.rejects(
+      () => parseAndValidateRamImage(bytesByDevice[s3Key], { expectedChipId: ESP32C6_CHIP_ID }),
+      (err) => err.code === "IMAGE_CHIP_MISMATCH"
+    );
+  }
   console.log("[PASS] Cross-chip image mismatches strictly rejected.");
 
   /* 3. Reject flash-mapped binary */
@@ -324,8 +330,8 @@ async function main() {
   );
   console.log("[PASS] ESP32-S3 32 KB SRAM0 ICache bank addresses properly rejected.");
 
-  /* 5. Reject corrupted RAM images (both chips) */
-  for (const key of ["c6l", "cardputer_adv"]) {
+  /* 5. Reject corrupted RAM images (all bundled devices) */
+  for (const [key] of expectedDevices) {
     const corrupted = new Uint8Array(bytesByDevice[key]);
     corrupted[100] ^= 0x01;
     await assert.rejects(
@@ -333,7 +339,7 @@ async function main() {
       (err) => err.code === "CHECKSUM_MISMATCH" || err.code === "SHA256_MISMATCH"
     );
   }
-  console.log("[PASS] Bit-flipped C6 and S3 RAM images rejected by checksum/SHA-256.");
+  console.log("[PASS] Bit-flipped RAM images rejected by checksum/SHA-256 for all 4 boards.");
 
   /* 6. End-to-end mock ESP32-C6 ROM load-ram test (backwards-compatible wrapper too) */
   const c6Port = createMockRomPort({ chipId: ESP32C6_CHIP_ID, needReset: true });
@@ -363,53 +369,56 @@ async function main() {
     `[PASS] End-to-end mock ESP32-C6 ROM load-ram transferred ${c6Parsed.totalPayloadBytes} B bit-for-bit.`
   );
 
-  /* 7. End-to-end mock ESP32-S3 ROM load-ram test (with WDT disable + USB-OTG detach on MEM_END) */
-  const s3Port = createMockRomPort({
-    chipId: ESP32S3_CHIP_ID,
-    needReset: true,
-    detachOnMemEnd: true,
-  });
-  let s3Percent = -1;
-  await loadEspRamImage(s3Port, bytesByDevice.cardputer_adv, {
-    expectedChipId: ESP32S3_CHIP_ID,
-    onProgress: ({ percent }) => {
-      if (percent !== null) s3Percent = percent;
-    },
-  });
-  const s3State = s3Port.state;
-  const s3Parsed = parsedByDevice.cardputer_adv;
-  assert.equal(s3State.opened, true);
-  assert.equal(s3State.closed, true, "ESP32-S3 port close MUST be attempted even when detached");
-  assert.equal(s3Percent, 100);
-  assert.equal(s3State.executedEntry, s3Parsed.entrypoint);
-  assert.equal(s3State.loadedSegments.length, s3Parsed.segments.length);
-  for (let i = 0; i < s3Parsed.segments.length; i++) {
-    assert.equal(s3State.loadedSegments[i].addr, s3Parsed.segments[i].addr);
-    assert.deepEqual(s3State.loadedSegments[i].data, s3Parsed.segments[i].data);
-  }
-  const s3AllowedOps = new Set([0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x14]);
-  for (const op of s3State.seenOpcodes) {
-    assert.ok(s3AllowedOps.has(op), `Disallowed S3 opcode 0x${op.toString(16)} transmitted!`);
-  }
-  assert.ok(s3State.regOps.length > 0, "ESP32-S3 must disable volatile RTC WDT / SWD");
-  for (const rop of s3State.regOps) {
-    assert.ok(
-      ALLOWED_S3_WDT_REGS.has(rop.addr),
-      `Unexpected register access at ${hex32(rop.addr)}`
+  /* 7. End-to-end mock ESP32-S3 ROM load-ram test across all 3 S3 boards
+   *    (WDT disable + USB-OTG detach on MEM_END) */
+  for (const s3Key of ["cardputer_adv", "tlora_pager", "t_deck_plus"]) {
+    const s3Port = createMockRomPort({
+      chipId: ESP32S3_CHIP_ID,
+      needReset: true,
+      detachOnMemEnd: true,
+    });
+    let s3Percent = -1;
+    await loadEspRamImage(s3Port, bytesByDevice[s3Key], {
+      expectedChipId: ESP32S3_CHIP_ID,
+      onProgress: ({ percent }) => {
+        if (percent !== null) s3Percent = percent;
+      },
+    });
+    const s3State = s3Port.state;
+    const s3Parsed = parsedByDevice[s3Key];
+    assert.equal(s3State.opened, true);
+    assert.equal(s3State.closed, true, `${s3Key} port close MUST be attempted even when detached`);
+    assert.equal(s3Percent, 100);
+    assert.equal(s3State.executedEntry, s3Parsed.entrypoint);
+    assert.equal(s3State.loadedSegments.length, s3Parsed.segments.length);
+    for (let i = 0; i < s3Parsed.segments.length; i++) {
+      assert.equal(s3State.loadedSegments[i].addr, s3Parsed.segments[i].addr);
+      assert.deepEqual(s3State.loadedSegments[i].data, s3Parsed.segments[i].data);
+    }
+    const s3AllowedOps = new Set([0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x14]);
+    for (const op of s3State.seenOpcodes) {
+      assert.ok(s3AllowedOps.has(op), `Disallowed S3 opcode 0x${op.toString(16)} transmitted!`);
+    }
+    assert.ok(s3State.regOps.length > 0, `${s3Key} must disable volatile RTC WDT / SWD`);
+    for (const rop of s3State.regOps) {
+      assert.ok(
+        ALLOWED_S3_WDT_REGS.has(rop.addr),
+        `Unexpected register access at ${hex32(rop.addr)}`
+      );
+    }
+    assert.equal(s3State.regs.get(0x60008098), 0, "RTC WDTCONFIG0 must be cleared");
+    assert.equal(s3State.regs.get(0x600080b0), 0, "RTC WDTWPROTECT must be re-locked");
+    assert.equal(
+      s3State.regs.get(0x600080b4),
+      0x84b00000,
+      "SWD_AUTO_FEED_EN must be OR'd without clobbering existing SWD_CONF bits"
+    );
+    assert.equal(s3State.regs.get(0x600080b8), 0, "SWD_WPROTECT must be re-locked");
+    console.log(
+      `[PASS] End-to-end mock ESP32-S3 (${s3Key}) ROM load-ram disabled WDT/SWD, transferred ` +
+        `${s3Parsed.totalPayloadBytes} B bit-for-bit, and handled USB-OTG detach cleanly.`
     );
   }
-  assert.equal(s3State.regs.get(0x60008098), 0, "RTC WDTCONFIG0 must be cleared");
-  assert.equal(s3State.regs.get(0x600080b0), 0, "RTC WDTWPROTECT must be re-locked");
-  assert.equal(
-    s3State.regs.get(0x600080b4),
-    0x84b00000,
-    "SWD_AUTO_FEED_EN must be OR'd without clobbering existing SWD_CONF bits"
-  );
-  assert.equal(s3State.regs.get(0x600080b8), 0, "SWD_WPROTECT must be re-locked");
-  console.log(
-    `[PASS] End-to-end mock ESP32-S3 ROM load-ram disabled WDT/SWD, transferred ` +
-      `${s3Parsed.totalPayloadBytes} B bit-for-bit, and handled USB-OTG detach cleanly.`
-  );
 
   /* 8. Reject live target silicon mismatch in both directions */
   const s3WithC6Img = createMockRomPort({ chipId: ESP32S3_CHIP_ID, needReset: false });

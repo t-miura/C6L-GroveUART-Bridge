@@ -3,7 +3,7 @@ import {
   hex32,
   loadEspRamImage,
   parseAndValidateRamImage,
-} from "./esp_ram_loader.js?v=0.2.1";
+} from "./esp_ram_loader.js?v=0.3.0";
 import {
   DEVICE_SPECS,
   applyStaticTranslations,
@@ -12,7 +12,12 @@ import {
   getBundle,
   saveDevice,
   saveLang,
-} from "./i18n.js?v=0.2.1";
+} from "./i18n.js?v=0.3.0";
+
+const HAS_SELECTOR_SUPPORTED =
+  typeof CSS !== "undefined" && typeof CSS.supports === "function"
+    ? CSS.supports("selector(:has(*))")
+    : true;
 
 const els = {
   compatAlert: document.getElementById("compat-alert"),
@@ -20,7 +25,12 @@ const els = {
   fwName: document.getElementById("fw-name"),
   fwDetails: document.getElementById("fw-details"),
   previewC6l: document.getElementById("preview-c6l"),
-  previewCardputerAdv: document.getElementById("preview-cardputer-adv"),
+  previewLcd: document.getElementById("preview-lcd"),
+  previewLcdSub: document.getElementById("preview-lcd-sub"),
+  previewLcdBaud: document.getElementById("preview-lcd-baud"),
+  previewLcdTx: document.getElementById("preview-lcd-tx"),
+  previewLcdRx: document.getElementById("preview-lcd-rx"),
+  previewLcdFoot: document.getElementById("preview-lcd-foot"),
   deviceNote: document.getElementById("device-note"),
   loadBtn: document.getElementById("load-btn"),
   optAllPorts: document.getElementById("opt-all-ports"),
@@ -144,11 +154,25 @@ function renderDeviceContent() {
   const spec = devSpec();
 
   for (const radio of els.deviceRadios) {
-    radio.checked = radio.value === currentDevice;
+    const selected = radio.value === currentDevice;
+    radio.checked = selected;
+    if (!HAS_SELECTOR_SUPPORTED) {
+      radio.closest(".device-card")?.classList.toggle("is-selected", selected);
+    }
   }
 
   els.previewC6l.hidden = spec.displayKind !== "oled";
-  els.previewCardputerAdv.hidden = spec.displayKind !== "lcd";
+  els.previewLcd.hidden = spec.displayKind !== "lcd";
+  if (spec.displayKind === "lcd" && spec.lcdPreview) {
+    els.previewLcd.className = spec.lcdPreview.modifier
+      ? `lcd-preview ${spec.lcdPreview.modifier}`
+      : "lcd-preview";
+    els.previewLcdSub.textContent = spec.lcdPreview.sub;
+    els.previewLcdBaud.textContent = spec.lcdPreview.baud;
+    els.previewLcdTx.textContent = spec.lcdPreview.tx;
+    els.previewLcdRx.textContent = spec.lcdPreview.rx;
+    els.previewLcdFoot.textContent = spec.lcdPreview.foot;
+  }
 
   if (copy.noteHtml) {
     els.deviceNote.innerHTML = copy.noteHtml;

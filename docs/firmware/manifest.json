@@ -1,56 +1,116 @@
 {
-  "version": "0.2.0",
-  "git_rev": "3a2557a",
+  "version": "0.3.0",
+  "git_rev": "3d292dc",
   "devices": {
     "c6l": {
       "id": "c6l",
-      "name": "Unit C6L \u2014 Grove UART Bridge (RAM)",
-      "version": "0.2.0",
-      "git_rev": "3a2557a",
+      "name": "M5Stack Unit C6L \u2014 Grove UART Bridge (RAM)",
+      "version": "0.3.0",
+      "git_rev": "3d292dc",
       "file": "firmware/c6l-grove-uart-bridge-ram.bin",
       "chip": "ESP32-C6",
       "chip_id": 13,
-      "entrypoint": "0x40800f22",
-      "size": 125152,
-      "sha256": "f58d00706f2e246cde9a4c8bb431269a66ef36da27f910e0097f7ea4d0abab41",
+      "entrypoint": "0x40800f62",
+      "size": 125328,
+      "sha256": "823378e3fda5ca53981ae2b9092a53966da5455a4e212cbe047a1b326307f436",
       "segments": [
         {
           "addr": "0x40800000",
-          "size": 103688
+          "size": 103868
         },
         {
-          "addr": "0x40819510",
+          "addr": "0x408195c0",
           "size": 20932
         },
         {
-          "addr": "0x40827ac0",
+          "addr": "0x40827b70",
           "size": 440
         }
       ]
     },
     "cardputer_adv": {
       "id": "cardputer_adv",
-      "name": "Cardputer ADV + Cap LoRa-1262 \u2014 GNSS UART Bridge (RAM)",
-      "version": "0.2.0",
-      "git_rev": "3a2557a",
+      "name": "M5Stack Cardputer ADV + Cap LoRa-1262 \u2014 GNSS UART Bridge (RAM)",
+      "version": "0.3.0",
+      "git_rev": "3d292dc",
       "file": "firmware/cardputer-adv-gnss-uart-bridge-ram.bin",
       "chip": "ESP32-S3",
       "chip_id": 9,
-      "entrypoint": "0x4037a218",
-      "size": 129696,
-      "sha256": "bcc564ec37319fa61cc00f46b2f6f8ca7ccb4ea9003f3d8ead48f31f8f455e1c",
+      "entrypoint": "0x4037a320",
+      "size": 130320,
+      "sha256": "0dee6860cb3b7eadbf8dea6b69cb18b6aafaca5e24bf9c63285bd06aa1de8861",
       "segments": [
         {
-          "addr": "0x3fca1900",
-          "size": 24624
+          "addr": "0x3fca1c00",
+          "size": 24560
         },
         {
-          "addr": "0x3fcb0680",
+          "addr": "0x3fcb09d0",
           "size": 412
         },
         {
           "addr": "0x40378000",
-          "size": 104536
+          "size": 105216
+        },
+        {
+          "addr": "0x50000000",
+          "size": 32
+        }
+      ]
+    },
+    "tlora_pager": {
+      "id": "tlora_pager",
+      "name": "LILYGO T-LoRa Pager \u2014 GNSS UART Bridge (RAM)",
+      "version": "0.3.0",
+      "git_rev": "3d292dc",
+      "file": "firmware/tlora-pager-gnss-uart-bridge-ram.bin",
+      "chip": "ESP32-S3",
+      "chip_id": 9,
+      "entrypoint": "0x4037a358",
+      "size": 130720,
+      "sha256": "1bf5043902cf4791d07a62c785eba8502bdd540303118437068413541493ef00",
+      "segments": [
+        {
+          "addr": "0x3fca1d00",
+          "size": 24628
+        },
+        {
+          "addr": "0x3fcb0cf0",
+          "size": 412
+        },
+        {
+          "addr": "0x40378000",
+          "size": 105556
+        },
+        {
+          "addr": "0x50000000",
+          "size": 32
+        }
+      ]
+    },
+    "t_deck_plus": {
+      "id": "t_deck_plus",
+      "name": "LILYGO T-Deck Plus \u2014 GNSS UART Bridge (RAM)",
+      "version": "0.3.0",
+      "git_rev": "3d292dc",
+      "file": "firmware/t-deck-plus-gnss-uart-bridge-ram.bin",
+      "chip": "ESP32-S3",
+      "chip_id": 9,
+      "entrypoint": "0x4037a304",
+      "size": 121760,
+      "sha256": "384ba55fe935c3ec7c4ec15ed1dd011747686310a68ded01f37e1f3d7c1c53d6",
+      "segments": [
+        {
+          "addr": "0x3fc9fb00",
+          "size": 24352
+        },
+        {
+          "addr": "0x3fcae880",
+          "size": 412
+        },
+        {
+          "addr": "0x40378000",
+          "size": 96872
         },
         {
           "addr": "0x50000000",

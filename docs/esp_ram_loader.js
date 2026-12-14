@@ -816,7 +816,7 @@ export async function loadEspRamImage(port, imageBuffer, options = {}) {
     await transport.stop();
     try {
       await port.close();
-      onLog("Released serial port cleanly — ready for GnssToolKit3 or any serial app.");
+      onLog("Released serial port cleanly — ready for your GNSS or serial tool.");
     } catch {
       /* Port may already be detached (normal on ESP32-S3 USB-OTG re-enumeration) */
       onLog("Serial port detached cleanly.");

@@ -233,6 +233,7 @@ h1 {
 .badges {
   display: flex;
   flex-wrap: wrap;
+  flex-wrap: balance;
   gap: 0.45rem;
   margin: 0;
   padding: 0;
@@ -336,6 +337,13 @@ h1 {
 .device-card:has(> input:focus-visible) {
   outline: 3px solid var(--brand);
   outline-offset: 2px;
+}
+
+@supports not selector(:has(*)) {
+  .device-card.is-selected {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+  }
 }
 
 .device-card > input[type="radio"] {
@@ -523,9 +531,9 @@ h1 {
   justify-content: space-between;
 }
 
-/* Cardputer ADV 240x135 IPS color LCD miniature */
+/* Color SPI TFT LCD miniature (Cardputer ADV / T-LoRa Pager / T-Deck Plus) */
 .lcd-preview {
-  inline-size: 164px;
+  inline-size: 168px;
   border-radius: 6px;
   overflow: clip;
   background: #0b111a;
@@ -536,6 +544,14 @@ h1 {
   line-height: 1.22;
   color-scheme: dark;
   justify-self: end;
+}
+
+.lcd-preview--wide {
+  inline-size: 186px;
+}
+
+.lcd-preview--tall {
+  inline-size: 160px;
 }
 
 .lcd-preview__bar {
