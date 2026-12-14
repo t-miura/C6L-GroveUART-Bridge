@@ -12,42 +12,65 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "docs" / "firmware"
 OUT_MANIFEST = OUT_DIR / "manifest.json"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
+
+ESP32C6_RAM_RANGES = (
+    (0x40800000, 0x40880000),
+    (0x50000000, 0x50004000),
+)
+ESP32C6_ENTRY_RANGES = ESP32C6_RAM_RANGES
+
+ESP32S3_RAM_RANGES = (
+    (0x3FC88000, 0x3FD00000),
+    (0x40378000, 0x403E0000),
+    (0x50000000, 0x50002000),
+    (0x600FE000, 0x60100000),
+)
+ESP32S3_ENTRY_RANGES = (
+    (0x40378000, 0x403E0000),
+    (0x600FE000, 0x60100000),
+)
 
 TARGETS = (
     {
         "id": "c6l",
         "pio_env": "c6l_ram",
-        "name": "Unit C6L — Grove UART Bridge (RAM)",
+        "name": "M5Stack Unit C6L — Grove UART Bridge (RAM)",
         "out_bin": "c6l-grove-uart-bridge-ram.bin",
         "chip": "ESP32-C6",
         "chip_id": 13,
-        "ram_ranges": (
-            (0x40800000, 0x40880000),
-            (0x50000000, 0x50004000),
-        ),
-        "entry_ranges": (
-            (0x40800000, 0x40880000),
-            (0x50000000, 0x50004000),
-        ),
+        "ram_ranges": ESP32C6_RAM_RANGES,
+        "entry_ranges": ESP32C6_ENTRY_RANGES,
     },
     {
         "id": "cardputer_adv",
         "pio_env": "cardputer_adv_ram",
-        "name": "Cardputer ADV + Cap LoRa-1262 — GNSS UART Bridge (RAM)",
+        "name": "M5Stack Cardputer ADV + Cap LoRa-1262 — GNSS UART Bridge (RAM)",
         "out_bin": "cardputer-adv-gnss-uart-bridge-ram.bin",
         "chip": "ESP32-S3",
         "chip_id": 9,
-        "ram_ranges": (
-            (0x3FC88000, 0x3FD00000),
-            (0x40378000, 0x403E0000),
-            (0x50000000, 0x50002000),
-            (0x600FE000, 0x60100000),
-        ),
-        "entry_ranges": (
-            (0x40378000, 0x403E0000),
-            (0x600FE000, 0x60100000),
-        ),
+        "ram_ranges": ESP32S3_RAM_RANGES,
+        "entry_ranges": ESP32S3_ENTRY_RANGES,
+    },
+    {
+        "id": "tlora_pager",
+        "pio_env": "tlora_pager_ram",
+        "name": "LILYGO T-LoRa Pager — GNSS UART Bridge (RAM)",
+        "out_bin": "tlora-pager-gnss-uart-bridge-ram.bin",
+        "chip": "ESP32-S3",
+        "chip_id": 9,
+        "ram_ranges": ESP32S3_RAM_RANGES,
+        "entry_ranges": ESP32S3_ENTRY_RANGES,
+    },
+    {
+        "id": "t_deck_plus",
+        "pio_env": "t_deck_plus_ram",
+        "name": "LILYGO T-Deck Plus — GNSS UART Bridge (RAM)",
+        "out_bin": "t-deck-plus-gnss-uart-bridge-ram.bin",
+        "chip": "ESP32-S3",
+        "chip_id": 9,
+        "ram_ranges": ESP32S3_RAM_RANGES,
+        "entry_ranges": ESP32S3_ENTRY_RANGES,
     },
 )
 

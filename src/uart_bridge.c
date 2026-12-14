@@ -117,9 +117,10 @@ static void apply_uart_line_coding(const usb_line_coding_t *req)
         (void)uart_set_parity(BRIDGE_UART_NUM, to_uart_parity(next.parity));
         (void)uart_set_stop_bits(BRIDGE_UART_NUM, to_uart_stop_bits(next.stop_bits));
 
-        /* Flush stale RX bytes received at the old baud rate and clear transient error banner */
+        /* Flush stale RX & USB IN bytes received at the old baud rate and clear transient error banner */
         if (next.baud_rate != s_active_lc.baud_rate) {
             (void)uart_flush_input(BRIDGE_UART_NUM);
+            usb_cdc_flush_tx();
             atomic_store_explicit(&s_uart_err_last_us, 0, memory_order_relaxed);
         }
 

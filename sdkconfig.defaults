@@ -1,4 +1,4 @@
-# Shared ESP-IDF configuration for M5Stack RAM UART Bridge (ESP32-C6 & ESP32-S3)
+# Shared ESP-IDF configuration for ESP32 Flashless UART Bridge (ESP32-C6 & ESP32-S3)
 
 # Completely silence primary & secondary consoles so no log/banner bytes
 # ever pollute the transparent USB-UART data stream.

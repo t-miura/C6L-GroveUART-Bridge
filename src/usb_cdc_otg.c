@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "board.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_intr_alloc.h"
@@ -60,6 +61,7 @@
 #define OTG_TX_RINGBUF_SIZE     16384U  /* GNSS -> Host (power of 2) */
 
 #define OTG_POLL_TIMEOUT_US     500000LL
+#define OTG_STALE_TX_TIMEOUT_US 300000LL
 
 /* USB Standard Request codes */
 #define USB_REQ_GET_STATUS          0x00U
@@ -182,19 +184,16 @@ static const uint8_t kStrLangDesc[4] = {
     4, USB_STRING_DESC, 0x09, 0x04 /* en-US */
 };
 
-static const uint8_t kStrManufDesc[] = {
-    16, USB_STRING_DESC,
-    'M', 0, '5', 0, 'S', 0, 't', 0, 'a', 0, 'c', 0, 'k', 0
-};
+#ifndef BRIDGE_USB_MANUFACTURER
+#define BRIDGE_USB_MANUFACTURER "Espressif"
+#endif
+#ifndef BRIDGE_USB_PRODUCT
+#define BRIDGE_USB_PRODUCT      "ESP32 Flashless UART Bridge"
+#endif
 
-static const uint8_t kStrProdDesc[] = {
-    52, USB_STRING_DESC,
-    'C', 0, 'a', 0, 'r', 0, 'd', 0, 'p', 0, 'u', 0, 't', 0, 'e', 0,
-    'r', 0, ' ', 0, 'A', 0, 'D', 0, 'V', 0, ' ', 0, 'U', 0, 'A', 0,
-    'R', 0, 'T', 0, ' ', 0, 'B', 0, 'r', 0, 'i', 0, 'd', 0, 'g', 0, 'e', 0
-};
-
-/* Populated from factory MAC at init: 2 + 12*2 = 26 bytes */
+/* Populated from board macros / factory MAC at init (max 30 ASCII chars = 62 B) */
+static uint8_t s_str_manuf_desc[64];
+static uint8_t s_str_prod_desc[64];
 static uint8_t s_str_serial_desc[26];
 
 static portMUX_TYPE s_usb_spinlock = portMUX_INITIALIZER_UNLOCKED;
@@ -215,6 +214,9 @@ static volatile bool s_tx_busy = false;
 static volatile bool s_need_zlp = false;
 static volatile bool s_rx_backpressure = false;
 static volatile bool s_dtr = false;
+static volatile bool s_port_active = false;
+static volatile bool s_baud_switching = false;
+static volatile int64_t s_tx_armed_us = 0;
 
 static usb_line_coding_t s_reported_lc = {
     .baud_rate = 115200U,
@@ -259,6 +261,19 @@ static int IRAM_ATTR otg_osglue_wait_proc(int delay_us)
     return 1;
 }
 
+static void build_ascii_string_desc(uint8_t *dst, size_t max_bytes, const char *ascii)
+{
+    size_t max_chars = (max_bytes >= 2U) ? ((max_bytes - 2U) / 2U) : 0U;
+    size_t n = 0;
+    while (ascii != NULL && ascii[n] != '\0' && n < max_chars) {
+        dst[2U + n * 2U] = (uint8_t)ascii[n];
+        dst[2U + n * 2U + 1U] = 0U;
+        n++;
+    }
+    dst[0] = (uint8_t)(2U + n * 2U);
+    dst[1] = USB_STRING_DESC;
+}
+
 static void build_serial_string_desc(void)
 {
     static const char kHex[] = "0123456789ABCDEF";
@@ -278,7 +293,8 @@ static void build_serial_string_desc(void)
 
 static void IRAM_ATTR otg_prime_bulk_in_locked(void)
 {
-    if (!s_configured || s_tx_busy || usb_dc_ep_write_would_block(OTG_EP_BULK_IN) != 0) {
+    if (!s_configured || !s_port_active || s_baud_switching ||
+        s_tx_busy || usb_dc_ep_write_would_block(OTG_EP_BULK_IN) != 0) {
         return;
     }
 
@@ -288,11 +304,13 @@ static void IRAM_ATTR otg_prime_bulk_in_locked(void)
         uint32_t written = 0;
         if (usb_dc_ep_write(OTG_EP_BULK_IN, tmp, (uint32_t)n, &written) == 0) {
             s_tx_busy = true;
+            s_tx_armed_us = esp_timer_get_time();
             s_need_zlp = (written == OTG_BULK_MPS);
         }
     } else if (s_need_zlp) {
         if (usb_dc_ep_write(OTG_EP_BULK_IN, NULL, 0, NULL) == 0) {
             s_tx_busy = true;
+            s_tx_armed_us = esp_timer_get_time();
             s_need_zlp = false;
         }
     }
@@ -305,6 +323,7 @@ static void IRAM_ATTR otg_ep_in_cb(uint8_t ep, enum usb_dc_ep_cb_status_code sta
         return;
     }
     atomic_store_explicit(&s_last_poll_us, esp_timer_get_time(), memory_order_relaxed);
+    s_port_active = true;
     s_tx_busy = false;
     otg_prime_bulk_in_locked();
 }
@@ -320,6 +339,7 @@ static void IRAM_ATTR otg_ep_out_cb(uint8_t ep, enum usb_dc_ep_cb_status_code st
     if (usb_dc_ep_read_wait(ep, tmp, sizeof(tmp), &got) == 0 && got > 0U) {
         rb_write(&s_rx_rb, tmp, (size_t)got);
         atomic_store_explicit(&s_last_poll_us, esp_timer_get_time(), memory_order_relaxed);
+        s_port_active = true;
         s_isr_notify_bits |= USB_CDC_NOTIFY_RX_DATA;
     }
 
@@ -380,6 +400,9 @@ static void IRAM_ATTR configure_data_endpoints(bool enable)
         s_tx_busy = false;
         s_need_zlp = false;
         s_rx_backpressure = false;
+        s_port_active = false;
+        s_baud_switching = false;
+        rb_reset(&s_tx_rb);
         (void)usb_dc_ep_disable(OTG_EP_BULK_IN);
         (void)usb_dc_ep_disable(OTG_EP_BULK_OUT);
         (void)usb_dc_ep_disable(OTG_EP_INT_IN);
@@ -421,7 +444,9 @@ static void IRAM_ATTR configure_data_endpoints(bool enable)
     s_tx_busy = false;
     s_need_zlp = false;
     s_rx_backpressure = false;
-    otg_prime_bulk_in_locked();
+    s_port_active = false;
+    s_baud_switching = false;
+    rb_reset(&s_tx_rb);
 }
 
 static void IRAM_ATTR handle_standard_setup(const struct usb_setup_packet *s)
@@ -477,10 +502,10 @@ static void IRAM_ATTR handle_standard_setup(const struct usb_setup_packet *s)
                         ep0_start_in(kStrLangDesc, sizeof(kStrLangDesc), s->wLength);
                         return;
                     case 1U:
-                        ep0_start_in(kStrManufDesc, sizeof(kStrManufDesc), s->wLength);
+                        ep0_start_in(s_str_manuf_desc, s_str_manuf_desc[0], s->wLength);
                         return;
                     case 2U:
-                        ep0_start_in(kStrProdDesc, sizeof(kStrProdDesc), s->wLength);
+                        ep0_start_in(s_str_prod_desc, s_str_prod_desc[0], s->wLength);
                         return;
                     case 3U:
                         ep0_start_in(s_str_serial_desc, sizeof(s_str_serial_desc), s->wLength);
@@ -548,14 +573,20 @@ static void IRAM_ATTR handle_class_setup(const struct usb_setup_packet *s)
             }
             ep0_stall();
             return;
-        case SET_CONTROL_LINE_STATE:
+        case SET_CONTROL_LINE_STATE: {
             /* Never reset the chip on DTR/RTS transitions! */
-            s_dtr = (s->wValue & SET_CONTROL_LINE_STATE_DTR) != 0U;
-            if (s_dtr) {
+            bool next_dtr = (s->wValue & SET_CONTROL_LINE_STATE_DTR) != 0U;
+            if (next_dtr && !s_dtr) {
+                /* Host opening port: drop any stale pre-open bytes */
+                rb_reset(&s_tx_rb);
+                s_need_zlp = false;
+                s_port_active = true;
                 atomic_store_explicit(&s_last_poll_us, esp_timer_get_time(), memory_order_relaxed);
             }
+            s_dtr = next_dtr;
             ep0_start_in(NULL, 0, 0);
             return;
+        }
         case CDC_REQ_SEND_BREAK:
             ep0_start_in(NULL, 0, 0);
             return;
@@ -618,6 +649,14 @@ static void IRAM_ATTR otg_ep0_cb(uint8_t ep, enum usb_dc_ep_cb_status_code statu
                     s_pending_lc.parity = lc.bParityType;
                     s_pending_lc.data_bits = lc.bDataBits;
                     s_lc_pending = true;
+                    s_port_active = true;
+                    if (lc.dwDTERate != s_reported_lc.baud_rate) {
+                        /* Pause USB IN queueing & flush stale old-baud bytes until
+                         * uart_bridge applies the new baud rate and flushes UART1 RX. */
+                        s_baud_switching = true;
+                        rb_reset(&s_tx_rb);
+                        s_need_zlp = false;
+                    }
                     atomic_fetch_add_explicit(&s_lc_events, 1U, memory_order_relaxed);
                     atomic_store_explicit(&s_last_poll_us, esp_timer_get_time(), memory_order_relaxed);
                     s_isr_notify_bits |= USB_CDC_NOTIFY_LINE_CODING;
@@ -653,6 +692,9 @@ static void IRAM_ATTR otg_status_cb(enum usb_dc_status_code status_code, uint8_t
         s_need_zlp = false;
         s_rx_backpressure = false;
         s_dtr = false;
+        s_port_active = false;
+        s_baud_switching = false;
+        rb_reset(&s_tx_rb);
         s_ep0_in_len = 0;
         s_ep0_in_off = 0;
         s_ep0_in_zlp = false;
@@ -703,12 +745,17 @@ esp_err_t usb_cdc_init(TaskHandle_t notify_task, const usb_line_coding_t *initia
     s_need_zlp = false;
     s_rx_backpressure = false;
     s_dtr = false;
+    s_port_active = false;
+    s_baud_switching = false;
+    s_tx_armed_us = 0;
     s_lc_pending = false;
 
     if (initial_lc != NULL) {
         s_reported_lc = *initial_lc;
     }
 
+    build_ascii_string_desc(s_str_manuf_desc, sizeof(s_str_manuf_desc), BRIDGE_USB_MANUFACTURER);
+    build_ascii_string_desc(s_str_prod_desc, sizeof(s_str_prod_desc), BRIDGE_USB_PRODUCT);
     build_serial_string_desc();
 
     /* 1. Detach USB-Serial-JTAG cleanly (re-enable bus clock briefly so register
@@ -830,16 +877,44 @@ size_t usb_cdc_write(const uint8_t *src, size_t len)
         return 0U;
     }
 
-    size_t written = rb_write(&s_tx_rb, src, len);
+    int64_t now = esp_timer_get_time();
+    size_t written = 0U;
+
+    portENTER_CRITICAL(&s_usb_spinlock);
+    if (!s_configured || !s_port_active || s_baud_switching) {
+        /* Host port is closed or mid baud-change: never accumulate stale history */
+        portEXIT_CRITICAL(&s_usb_spinlock);
+        atomic_fetch_add_explicit(&s_tx_drops, (uint32_t)len, memory_order_relaxed);
+        return 0U;
+    }
+
+    if (s_tx_busy && (now - s_tx_armed_us) >= OTG_STALE_TX_TIMEOUT_US) {
+        /* Host stopped draining Bulk IN (port closed without DTR drop):
+         * discard queued backlog so reopening at another baud never sees old bytes. */
+        rb_reset(&s_tx_rb);
+        s_need_zlp = false;
+        portEXIT_CRITICAL(&s_usb_spinlock);
+        atomic_fetch_add_explicit(&s_tx_drops, (uint32_t)len, memory_order_relaxed);
+        return 0U;
+    }
+
+    written = rb_write(&s_tx_rb, src, len);
+    otg_prime_bulk_in_locked();
+    portEXIT_CRITICAL(&s_usb_spinlock);
+
     if (written < len) {
         atomic_fetch_add_explicit(&s_tx_drops, (uint32_t)(len - written), memory_order_relaxed);
     }
 
-    portENTER_CRITICAL(&s_usb_spinlock);
-    otg_prime_bulk_in_locked();
-    portEXIT_CRITICAL(&s_usb_spinlock);
-
     return written;
+}
+
+void usb_cdc_flush_tx(void)
+{
+    portENTER_CRITICAL(&s_usb_spinlock);
+    rb_reset(&s_tx_rb);
+    s_need_zlp = false;
+    portEXIT_CRITICAL(&s_usb_spinlock);
 }
 
 bool usb_cdc_poll_line_coding(usb_line_coding_t *out)
@@ -868,6 +943,9 @@ void usb_cdc_set_reported_line_coding(const usb_line_coding_t *lc)
     }
     portENTER_CRITICAL(&s_usb_spinlock);
     s_reported_lc = *lc;
+    if (!s_lc_pending) {
+        s_baud_switching = false;
+    }
     portEXIT_CRITICAL(&s_usb_spinlock);
 }
 

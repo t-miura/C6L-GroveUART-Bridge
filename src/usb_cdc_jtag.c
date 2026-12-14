@@ -36,6 +36,7 @@ static intr_handle_t s_intr_handle = NULL;
 
 static volatile bool s_rx_backpressure = false;
 static volatile bool s_need_zlp = false;
+static volatile bool s_baud_switching = false;
 
 static usb_line_coding_t s_reported_lc = {
     .baud_rate = 115200U,
@@ -123,6 +124,11 @@ static void IRAM_ATTR usb_cdc_isr(void *arg)
         s_pending_lc.parity = (uint8_t)((w1 >> 8) & 0xFFU);
         s_pending_lc.data_bits = (uint8_t)((w1 >> 16) & 0xFFU);
         s_lc_pending = true;
+        if (w0 != s_reported_lc.baud_rate) {
+            s_baud_switching = true;
+            rb_reset(&s_tx_rb);
+            s_need_zlp = false;
+        }
         atomic_fetch_add_explicit(&s_lc_events, 1U, memory_order_relaxed);
         notify_bits |= USB_CDC_NOTIFY_LINE_CODING;
     }
@@ -193,6 +199,7 @@ esp_err_t usb_cdc_init(TaskHandle_t notify_task, const usb_line_coding_t *initia
     s_notify_task = notify_task;
     s_rx_backpressure = false;
     s_need_zlp = false;
+    s_baud_switching = false;
     s_lc_pending = false;
 
     if (initial_lc != NULL) {
@@ -269,15 +276,23 @@ size_t usb_cdc_write(const uint8_t *src, size_t len)
         return 0U;
     }
 
-    size_t written = rb_write(&s_tx_rb, src, len);
-    if (written < len) {
-        atomic_fetch_add_explicit(&s_tx_drops, (uint32_t)(len - written), memory_order_relaxed);
-    }
+    bool host_polling = usb_cdc_is_host_polling();
+    size_t written = 0U;
 
     /* Prime HW IN FIFO directly if idle so we never rely on a pre-latched
      * SERIAL_IN_EMPTY_INT_RAW edge; once committed, HW asserts SERIAL_IN_EMPTY
      * as soon as the host reads the packet, driving the ISR for the rest. */
     portENTER_CRITICAL(&s_usj_spinlock);
+    if (s_baud_switching || (!host_polling && !usb_serial_jtag_ll_txfifo_writable())) {
+        /* Host port is closed or mid baud-change: never accumulate stale history */
+        rb_reset(&s_tx_rb);
+        s_need_zlp = false;
+        portEXIT_CRITICAL(&s_usj_spinlock);
+        atomic_fetch_add_explicit(&s_tx_drops, (uint32_t)len, memory_order_relaxed);
+        return 0U;
+    }
+
+    written = rb_write(&s_tx_rb, src, len);
     if (usb_serial_jtag_ll_txfifo_writable() && rb_used(&s_tx_rb) > 0U) {
         uint8_t tmp[USJ_EP_MAX_PKT_SIZE];
         size_t n = rb_read(&s_tx_rb, tmp, USJ_EP_MAX_PKT_SIZE);
@@ -292,7 +307,19 @@ size_t usb_cdc_write(const uint8_t *src, size_t len)
     }
     portEXIT_CRITICAL(&s_usj_spinlock);
 
+    if (written < len) {
+        atomic_fetch_add_explicit(&s_tx_drops, (uint32_t)(len - written), memory_order_relaxed);
+    }
+
     return written;
+}
+
+void usb_cdc_flush_tx(void)
+{
+    portENTER_CRITICAL(&s_usj_spinlock);
+    rb_reset(&s_tx_rb);
+    s_need_zlp = false;
+    portEXIT_CRITICAL(&s_usj_spinlock);
 }
 
 bool usb_cdc_poll_line_coding(usb_line_coding_t *out)
@@ -321,6 +348,9 @@ void usb_cdc_set_reported_line_coding(const usb_line_coding_t *lc)
     }
     portENTER_CRITICAL(&s_usj_spinlock);
     s_reported_lc = *lc;
+    if (!s_lc_pending) {
+        s_baud_switching = false;
+    }
     apply_get_line_coding_locked(&s_reported_lc);
     portEXIT_CRITICAL(&s_usj_spinlock);
 }

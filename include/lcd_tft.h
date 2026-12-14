@@ -13,12 +13,13 @@ extern "C" {
     ((uint16_t)((((uint16_t)(r) & 0xF8U) << 8) | (((uint16_t)(g) & 0xFCU) << 3) | ((uint16_t)(b) >> 3)))
 
 /**
- * @brief Initialize ST7789V2 240x135 IPS LCD using pure-RAM spi_ll (zero framebuffer).
+ * @brief Initialize board SPI IPS TFT LCD (ST7789V/V2 or ST7796) using
+ *        pure-RAM spi_ll and a single scanline buffer (zero framebuffer).
  */
-esp_err_t lcd_st7789_init(void);
+esp_err_t lcd_tft_init(void);
 
 /**
- * @brief Turn LCD display + backlight ON or OFF (true ST7789 DISPOFF + SLPIN + BL LOW).
+ * @brief Turn LCD display + backlight ON or OFF (DISPOFF + SLPIN + BL off).
  */
 esp_err_t lcd_set_power(bool on);
 
@@ -28,17 +29,17 @@ esp_err_t lcd_set_power(bool on);
 bool lcd_is_on(void);
 
 /**
- * @brief Fill a solid rectangle directly into ST7789 GRAM using a small scanline buffer.
+ * @brief Fill a solid rectangle directly into LCD GRAM using the scanline buffer.
  */
 void lcd_fill_rect(int x, int y, int w, int h, uint16_t color);
 
 /**
- * @brief Draw a 1px/thick rectangle outline directly into ST7789 GRAM.
+ * @brief Draw a 1px/thick rectangle outline directly into LCD GRAM.
  */
 void lcd_draw_rect(int x, int y, int w, int h, int thickness, uint16_t color);
 
 /**
- * @brief Draw an integer-scaled 5x7 ASCII string directly into ST7789 GRAM.
+ * @brief Draw an integer-scaled 5x7 ASCII string directly into LCD GRAM.
  *
  * Renders opaque background per character cell so updating values in-place
  * produces zero flicker without needing a full-screen framebuffer.

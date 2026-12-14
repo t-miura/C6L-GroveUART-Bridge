@@ -1,4 +1,5 @@
-# Cardputer ADV (ESP32-S3) RAM-only execution (loaded via `esptool --chip esp32s3 --no-stub load-ram`)
+# Shared ESP32-S3 RAM-only execution (loaded via `esptool --chip esp32s3 --no-stub load-ram`)
+# Used by Cardputer ADV, LILYGO T-LoRa Pager, and LILYGO T-Deck Plus.
 # Pure RAM mode excludes SPI flash, MMU, cache, and partition drivers entirely.
 CONFIG_APP_BUILD_TYPE_RAM=y
 CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y

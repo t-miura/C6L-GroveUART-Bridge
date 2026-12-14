@@ -33,7 +33,7 @@ static inline void rb_init(ringbuf_spsc_t *rb, uint8_t *storage, uint32_t capaci
     atomic_store_explicit(&rb->tail, 0U, memory_order_relaxed);
 }
 
-static inline void rb_reset(ringbuf_spsc_t *rb)
+static inline IRAM_ATTR void rb_reset(ringbuf_spsc_t *rb)
 {
     atomic_store_explicit(&rb->head, 0U, memory_order_relaxed);
     atomic_store_explicit(&rb->tail, 0U, memory_order_release);

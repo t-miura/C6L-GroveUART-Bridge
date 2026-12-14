@@ -8,7 +8,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lcd_st7789.h"
+#include "lcd_tft.h"
 #include "uart_bridge.h"
 #include "usb_cdc.h"
 
@@ -45,6 +45,107 @@
 #define COL_PILL_USB    LCD_RGB565(2, 132, 199)
 #define COL_PILL_WAIT   LCD_RGB565(180, 83, 9)
 #define COL_PILL_ERR    LCD_RGB565(220, 38, 38)
+
+/* Per-panel geometry tailored for 240x135 (Cardputer ADV), 320x240 (T-Deck Plus),
+ * and 480x222 (T-LoRa Pager) while keeping zero-framebuffer rendering. */
+typedef struct {
+    int hdr_h;
+    int hdr_line_h;
+    int hdr_x;
+    int hdr_y;
+    int hdr_clear_w;
+    int hdr_clear_h;
+    int hdr_scale;
+    int tag_y;
+    int tag_scale;
+    int pill_x;
+    int pill_y;
+    int pill_w;
+    int pill_h;
+    int pill_tx;
+    int pill_ty;
+    int pill_scale;
+    int sub_y;
+    int sub_scale;
+    int baud_x;
+    int baud_y;
+    int baud_w;
+    int baud_scale;
+    int div_x;
+    int div_y;
+    int div_h;
+    int row_label_x;
+    int row_scale;
+    int led_x;
+    int led_size;
+    int hint_x;
+    int hint_dy;
+    int hint_scale;
+    int cnt_x;
+    int cnt_scale;
+    int tx_y;
+    int rx_y;
+    int footer_y;
+    int footer_h;
+    int footer_ty;
+    int footer_scale;
+} lcd_layout_t;
+
+#if (BRIDGE_LCD_WIDTH >= 400)
+/* LILYGO T-LoRa Pager: 480x222 panoramic IPS LCD */
+static const lcd_layout_t kLayout = {
+    .hdr_h = 34, .hdr_line_h = 2,
+    .hdr_x = 14, .hdr_y = 7, .hdr_clear_w = 148, .hdr_clear_h = 22, .hdr_scale = 3,
+    .tag_y = 10, .tag_scale = 2,
+    .pill_x = 380, .pill_y = 4, .pill_w = 86, .pill_h = 26,
+    .pill_tx = 387, .pill_ty = 7, .pill_scale = 3,
+    .sub_y = 44, .sub_scale = 2,
+    .baud_x = 12, .baud_y = 68, .baud_w = 456, .baud_scale = 4,
+    .div_x = 16, .div_y = 125, .div_h = 2,
+    .row_label_x = 20, .row_scale = 3,
+    .led_x = 68, .led_size = 20,
+    .hint_x = 104, .hint_dy = 4, .hint_scale = 2,
+    .cnt_x = 352, .cnt_scale = 3,
+    .tx_y = 137, .rx_y = 167,
+    .footer_y = 198, .footer_h = 24, .footer_ty = 203, .footer_scale = 2,
+};
+#elif (BRIDGE_LCD_WIDTH >= 300)
+/* LILYGO T-Deck Plus: 320x240 IPS LCD */
+static const lcd_layout_t kLayout = {
+    .hdr_h = 34, .hdr_line_h = 2,
+    .hdr_x = 12, .hdr_y = 7, .hdr_clear_w = 150, .hdr_clear_h = 22, .hdr_scale = 3,
+    .tag_y = 10, .tag_scale = 2,
+    .pill_x = 224, .pill_y = 4, .pill_w = 86, .pill_h = 26,
+    .pill_tx = 231, .pill_ty = 7, .pill_scale = 3,
+    .sub_y = 46, .sub_scale = 2,
+    .baud_x = 8, .baud_y = 74, .baud_w = 304, .baud_scale = 4,
+    .div_x = 12, .div_y = 134, .div_h = 2,
+    .row_label_x = 14, .row_scale = 3,
+    .led_x = 58, .led_size = 20,
+    .hint_x = 90, .hint_dy = 4, .hint_scale = 2,
+    .cnt_x = 198, .cnt_scale = 3,
+    .tx_y = 148, .rx_y = 180,
+    .footer_y = 216, .footer_h = 24, .footer_ty = 225, .footer_scale = 1,
+};
+#else
+/* M5Stack Cardputer ADV: 240x135 IPS LCD */
+static const lcd_layout_t kLayout = {
+    .hdr_h = 24, .hdr_line_h = 1,
+    .hdr_x = 8, .hdr_y = 5, .hdr_clear_w = 110, .hdr_clear_h = 16, .hdr_scale = 2,
+    .tag_y = 5, .tag_scale = 1,
+    .pill_x = 176, .pill_y = 3, .pill_w = 58, .pill_h = 18,
+    .pill_tx = 181, .pill_ty = 5, .pill_scale = 2,
+    .sub_y = 29, .sub_scale = 1,
+    .baud_x = 4, .baud_y = 40, .baud_w = 232, .baud_scale = 3,
+    .div_x = 8, .div_y = 79, .div_h = 1,
+    .row_label_x = 10, .row_scale = 2,
+    .led_x = 38, .led_size = 14,
+    .hint_x = 60, .hint_dy = 4, .hint_scale = 1,
+    .cnt_x = 156, .cnt_scale = 2,
+    .tx_y = 84, .rx_y = 103,
+    .footer_y = 121, .footer_h = 14, .footer_ty = 125, .footer_scale = 1,
+};
+#endif
 
 typedef struct {
     bool initialized;
@@ -95,30 +196,50 @@ static void format_count_6(char out[7], uint32_t count)
     }
 }
 
+static int centered_x(const char *s, int scale)
+{
+    int text_w = (int)strlen(s) * 6 * scale;
+    int x = (BRIDGE_LCD_WIDTH - text_w) / 2;
+    return (x < 0) ? 0 : x;
+}
+
 static void draw_static_chrome(void)
 {
-    lcd_fill_rect(0, 0, CPADV_LCD_WIDTH, CPADV_LCD_HEIGHT, COL_BG);
+    lcd_fill_rect(0, 0, BRIDGE_LCD_WIDTH, BRIDGE_LCD_HEIGHT, COL_BG);
 
-    /* Top header bar (y=0..23) + 1px accent divider */
-    lcd_fill_rect(0, 0, CPADV_LCD_WIDTH, 24, COL_HDR_BG);
-    lcd_fill_rect(0, 24, CPADV_LCD_WIDTH, 1, COL_HDR_LINE);
+    /* Top header bar + accent divider */
+    lcd_fill_rect(0, 0, BRIDGE_LCD_WIDTH, kLayout.hdr_h, COL_HDR_BG);
+    lcd_fill_rect(0, kLayout.hdr_h, BRIDGE_LCD_WIDTH, kLayout.hdr_line_h, COL_HDR_LINE);
 
-    /* Subtitle identifying Cap LoRa-1262 GNSS UART pins */
-    lcd_draw_str_5x7(39, 29, "CAP LORA-1262 GNSS  G13/G15", 1, COL_MUTED, COL_BG);
+    /* Optional centered device tag inside wide header bar */
+    const char *hdr_tag = BRIDGE_UI_HEADER_TAG;
+    if (hdr_tag != NULL) {
+        lcd_draw_str_5x7(centered_x(hdr_tag, kLayout.tag_scale),
+                         kLayout.tag_y, hdr_tag, kLayout.tag_scale, COL_MUTED, COL_HDR_BG);
+    }
+
+    /* Subtitle identifying bridged GNSS UART pins */
+    lcd_draw_str_5x7(centered_x(BRIDGE_UI_SUBTITLE, kLayout.sub_scale),
+                     kLayout.sub_y, BRIDGE_UI_SUBTITLE, kLayout.sub_scale, COL_MUTED, COL_BG);
 
     /* Divider above TX/RX telemetry rows */
-    lcd_fill_rect(8, 79, CPADV_LCD_WIDTH - 16, 1, COL_DIVIDER);
+    lcd_fill_rect(kLayout.div_x, kLayout.div_y,
+                  BRIDGE_LCD_WIDTH - 2 * kLayout.div_x, kLayout.div_h, COL_DIVIDER);
 
     /* Static TX/RX labels & pin hints */
-    lcd_draw_str_5x7(10, 84, "TX", 2, COL_MUTED, COL_BG);
-    lcd_draw_str_5x7(60, 88, "G13>", 1, COL_SUBTLE, COL_BG);
+    lcd_draw_str_5x7(kLayout.row_label_x, kLayout.tx_y, "TX", kLayout.row_scale, COL_MUTED, COL_BG);
+    lcd_draw_str_5x7(kLayout.hint_x, kLayout.tx_y + kLayout.hint_dy,
+                     BRIDGE_UI_TX_HINT, kLayout.hint_scale, COL_SUBTLE, COL_BG);
 
-    lcd_draw_str_5x7(10, 103, "RX", 2, COL_MUTED, COL_BG);
-    lcd_draw_str_5x7(60, 107, "G15<", 1, COL_SUBTLE, COL_BG);
+    lcd_draw_str_5x7(kLayout.row_label_x, kLayout.rx_y, "RX", kLayout.row_scale, COL_MUTED, COL_BG);
+    lcd_draw_str_5x7(kLayout.hint_x, kLayout.rx_y + kLayout.hint_dy,
+                     BRIDGE_UI_RX_HINT, kLayout.hint_scale, COL_SUBTLE, COL_BG);
 
     /* Footer hint strip */
-    lcd_fill_rect(0, 121, CPADV_LCD_WIDTH, 14, COL_FOOTER_BG);
-    lcd_draw_str_5x7(27, 125, "G0:LCD OFF/ON   RST:EXIT BRIDGE", 1, COL_SUBTLE, COL_FOOTER_BG);
+    lcd_fill_rect(0, kLayout.footer_y, BRIDGE_LCD_WIDTH, kLayout.footer_h, COL_FOOTER_BG);
+    lcd_draw_str_5x7(centered_x(BRIDGE_UI_FOOTER, kLayout.footer_scale),
+                     kLayout.footer_ty, BRIDGE_UI_FOOTER, kLayout.footer_scale,
+                     COL_SUBTLE, COL_FOOTER_BG);
 }
 
 static void draw_link_pill(uint8_t state)
@@ -145,17 +266,17 @@ static void draw_link_pill(uint8_t state)
             break;
     }
 
-    lcd_fill_rect(176, 3, 58, 18, bg);
-    lcd_draw_str_5x7(181, 5, label, 2, COL_WHITE, bg);
+    lcd_fill_rect(kLayout.pill_x, kLayout.pill_y, kLayout.pill_w, kLayout.pill_h, bg);
+    lcd_draw_str_5x7(kLayout.pill_tx, kLayout.pill_ty, label, kLayout.pill_scale, COL_WHITE, bg);
 }
 
 static void draw_led_box(int x, int y, bool active, uint16_t on_color)
 {
     if (active) {
-        lcd_fill_rect(x, y, 14, 14, on_color);
+        lcd_fill_rect(x, y, kLayout.led_size, kLayout.led_size, on_color);
     } else {
-        lcd_fill_rect(x, y, 14, 14, COL_BG);
-        lcd_draw_rect(x, y, 14, 14, 2, COL_LED_OFF);
+        lcd_fill_rect(x, y, kLayout.led_size, kLayout.led_size, COL_BG);
+        lcd_draw_rect(x, y, kLayout.led_size, kLayout.led_size, 2, COL_LED_OFF);
     }
 }
 
@@ -178,8 +299,10 @@ static void render_frame(const bridge_stats_t *st, ui_cache_t *cache, bool force
              parity_char(st->line_coding.parity),
              stop_char(st->line_coding.stop_bits));
     if (force_full || !cache->initialized || strcmp(hdr, cache->hdr) != 0) {
-        lcd_fill_rect(8, 4, 110, 16, COL_HDR_BG);
-        lcd_draw_str_5x7(8, 5, hdr, 2, COL_WHITE, COL_HDR_BG);
+        lcd_fill_rect(kLayout.hdr_x, kLayout.hdr_y - 1,
+                      kLayout.hdr_clear_w, kLayout.hdr_clear_h, COL_HDR_BG);
+        lcd_draw_str_5x7(kLayout.hdr_x, kLayout.hdr_y, hdr,
+                         kLayout.hdr_scale, COL_WHITE, COL_HDR_BG);
         strncpy(cache->hdr, hdr, sizeof(cache->hdr) - 1);
         cache->hdr[sizeof(cache->hdr) - 1] = '\0';
     }
@@ -199,40 +322,45 @@ static void render_frame(const bridge_stats_t *st, ui_cache_t *cache, bool force
         cache->link_state = link_state;
     }
 
-    /* Center hero baud rate (3x 7x12 bold digits = 36 px tall!) */
+    /* Center hero baud rate */
     if (force_full || !cache->initialized || st->line_coding.baud_rate != cache->baud_rate) {
         char baud_str[12];
         snprintf(baud_str, sizeof(baud_str), "%lu", (unsigned long)st->line_coding.baud_rate);
         if (strlen(baud_str) <= 7U) {
-            lcd_draw_num_7x12_centered_box(4, 40, CPADV_LCD_WIDTH - 8, baud_str, 3, COL_BAUD, COL_BG);
+            lcd_draw_num_7x12_centered_box(kLayout.baud_x, kLayout.baud_y, kLayout.baud_w,
+                                           baud_str, kLayout.baud_scale, COL_BAUD, COL_BG);
         } else {
-            lcd_fill_rect(4, 40, CPADV_LCD_WIDTH - 8, 36, COL_BG);
-            lcd_draw_str_5x7(16, 48, baud_str, 3, COL_BAUD, COL_BG);
+            lcd_fill_rect(kLayout.baud_x, kLayout.baud_y,
+                          kLayout.baud_w, 12 * kLayout.baud_scale, COL_BG);
+            lcd_draw_str_5x7(centered_x(baud_str, 3), kLayout.baud_y + 8,
+                             baud_str, 3, COL_BAUD, COL_BG);
         }
         cache->baud_rate = st->line_coding.baud_rate;
     }
 
     /* TX indicator & byte count */
     if (force_full || !cache->initialized || tx_active != cache->tx_active) {
-        draw_led_box(38, 84, tx_active, COL_TX_ON);
+        draw_led_box(kLayout.led_x, kLayout.tx_y, tx_active, COL_TX_ON);
         cache->tx_active = tx_active;
     }
     char cnt_buf[7];
     format_count_6(cnt_buf, st->tx_bytes);
     if (force_full || !cache->initialized || strcmp(cnt_buf, cache->tx_str) != 0) {
-        lcd_draw_str_5x7(156, 84, cnt_buf, 2, COL_WHITE, COL_BG);
+        lcd_draw_str_5x7(kLayout.cnt_x, kLayout.tx_y, cnt_buf,
+                         kLayout.cnt_scale, COL_WHITE, COL_BG);
         strncpy(cache->tx_str, cnt_buf, sizeof(cache->tx_str) - 1);
         cache->tx_str[sizeof(cache->tx_str) - 1] = '\0';
     }
 
     /* RX indicator & byte count */
     if (force_full || !cache->initialized || rx_active != cache->rx_active) {
-        draw_led_box(38, 103, rx_active, COL_RX_ON);
+        draw_led_box(kLayout.led_x, kLayout.rx_y, rx_active, COL_RX_ON);
         cache->rx_active = rx_active;
     }
     format_count_6(cnt_buf, st->rx_bytes);
     if (force_full || !cache->initialized || strcmp(cnt_buf, cache->rx_str) != 0) {
-        lcd_draw_str_5x7(156, 103, cnt_buf, 2, COL_WHITE, COL_BG);
+        lcd_draw_str_5x7(kLayout.cnt_x, kLayout.rx_y, cnt_buf,
+                         kLayout.cnt_scale, COL_WHITE, COL_BG);
         strncpy(cache->rx_str, cnt_buf, sizeof(cache->rx_str) - 1);
         cache->rx_str[sizeof(cache->rx_str) - 1] = '\0';
     }
@@ -308,7 +436,7 @@ static void lcd_ui_task(void *arg)
 
 esp_err_t bridge_ui_start(void)
 {
-    esp_err_t err = lcd_st7789_init();
+    esp_err_t err = lcd_tft_init();
     if (err != ESP_OK) {
         return err;
     }

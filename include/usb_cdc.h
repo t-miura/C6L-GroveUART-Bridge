@@ -75,6 +75,14 @@ size_t usb_cdc_rx_available(void);
 size_t usb_cdc_write(const uint8_t *src, size_t len);
 
 /**
+ * @brief Discard any queued UART -> Host bytes waiting for USB IN transmission.
+ *
+ * Called when switching UART baud rates so stale bytes from the previous baud
+ * rate are never delivered to the host under the new line coding.
+ */
+void usb_cdc_flush_tx(void);
+
+/**
  * @brief Check and consume a pending SET_LINE_CODING update from the host.
  *
  * @return true if a new line-coding update was pending and written to *out.
